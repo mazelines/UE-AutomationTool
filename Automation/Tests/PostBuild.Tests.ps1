@@ -19,32 +19,32 @@ $fresh = New-Fixture 'fresh build'
 New-Item -ItemType Directory -Path "$fresh/Windows/Templates" | Out-Null
 Set-Content -LiteralPath "$fresh/Windows/ToolComplete.txt" -Value 'done'
 $null = Run-Finalizer $fresh 0
-Assert-True ((Test-Path "$fresh/Engine/Build/InstalledBuild.txt") -and (Test-Path "$fresh/Templates") -and (Test-Path "$fresh/ToolComplete.txt")) 'Installed layout is incomplete.'
+Assert-True ((Test-Path "$fresh/Windows/Engine/Build/InstalledBuild.txt") -and (Test-Path "$fresh/Windows/Templates") -and (Test-Path "$fresh/Windows/ToolComplete.txt")) 'BuildGraph layout was changed.'
+Assert-True (-not (Test-Path "$fresh/Engine")) 'Build was flattened.'
 $null = Run-Finalizer $fresh 0
+Set-Content "$fresh/Windows/Engine/Build/InstalledBuild.txt" 'second-build'
+$null = Run-Finalizer $fresh 0
+Assert-True ((Get-Content "$fresh/Windows/Engine/Build/InstalledBuild.txt") -eq 'second-build') 'Consecutive build damaged output.'
 
-$partial = New-Fixture 'partial'
-New-Item -ItemType Directory -Path "$partial/Templates" | Out-Null
-Set-Content -LiteralPath "$partial/Templates/existing.txt" -Value 'preserve'
-$null = Run-Finalizer $partial 0
-Assert-True ((Get-Content "$partial/Templates/existing.txt") -eq 'preserve') 'Previously moved templates were altered.'
+$collision = New-Fixture 'legacy alongside current'
+New-Item -ItemType Directory -Path "$collision/Engine", "$collision/Templates" | Out-Null
+Set-Content "$collision/Engine/existing.txt" 'preserve-old'
+Set-Content "$collision/Templates/existing.txt" 'preserve-old'
+$null = Run-Finalizer $collision 0
+Assert-True ((Get-Content "$collision/Engine/existing.txt") -eq 'preserve-old') 'Legacy build was changed.'
+Assert-True (Test-Path "$collision/Windows/Engine/Build/InstalledBuild.txt") 'New build was changed.'
 
-$collision = New-Fixture 'collision'
-New-Item -ItemType Directory -Path "$collision/Engine" | Out-Null
-Set-Content -LiteralPath "$collision/Engine/existing.txt" -Value 'preserve'
-$collisionLog = Run-Finalizer $collision 1
-Assert-True ($collisionLog.Contains('Destination already exists')) 'Missing destination collision diagnostic.'
-Assert-True ((Test-Path "$collision/Windows/Engine/Build/InstalledBuild.txt") -and ((Get-Content "$collision/Engine/existing.txt") -eq 'preserve')) 'Collision damaged source or destination.'
+$invalid = Join-Path $TestRoot 'incomplete Windows'
+New-Item -ItemType Directory -Path "$invalid/Windows", "$invalid/Engine/Build" -Force | Out-Null
+Set-Content "$invalid/Engine/Build/InstalledBuild.txt" 'old-build'
+$failureLog = Run-Finalizer $invalid 1
+Assert-True ($failureLog.Contains('Refusing to substitute an older flattened build')) 'Incomplete new output silently fell back to stale output.'
 
 $locked = New-Fixture 'locked'
-Set-Content -LiteralPath "$locked/Windows/locked.txt" -Value 'preserve'
+Set-Content "$locked/Windows/locked.txt" 'preserve'
 $handle = [IO.File]::Open("$locked/Windows/locked.txt", [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-try {
-    $lockLog = Run-Finalizer $locked 1
-    Assert-True ($lockLog.Contains('Installed build finalization failed')) 'Missing OS error diagnostic.'
-    Assert-True (Test-Path "$locked/Windows/locked.txt") 'Locked source was lost.'
-} finally { $handle.Dispose() }
-$null = Run-Finalizer $locked 0
-Assert-True ((Get-Content "$locked/locked.txt") -eq 'preserve') 'Retry lost the previously locked file.'
+try { $null = Run-Finalizer $locked 0 } finally { $handle.Dispose() }
+Assert-True ((Get-Content "$locked/Windows/locked.txt") -eq 'preserve') 'Validation modified a file.'
 
 # Run actual batch post-processing through recovery; verify logs, summary, and idempotence.
 $repo = Join-Path $TestRoot 'recovery repo'
@@ -70,4 +70,6 @@ for ($attempt = 0; $attempt -lt 2; $attempt++) {
 }
 Assert-True (@(Get-ChildItem "$repo/LocalBuilds/AutomationLogs/*postbuild-recovery*.log").Count -eq 2) 'Post-processing logs not saved.'
 Assert-True (@(Get-ChildItem "$summary.before-recovery-*").Count -eq 2) 'Previous summaries not preserved.'
-Write-Host 'PASS: full layout, partial move, repeat, collisions, OS lock diagnostics, retry, recovery log and summary.'
+Assert-True (Test-Path "$outputRoot/Windows/Engine/Build/InstalledBuild.txt") 'Recovery flattened the installation.'
+Assert-True ([bool](Select-String -LiteralPath $summary -SimpleMatch -Pattern "Output: $outputRoot\Windows")) 'Summary did not record the canonical installed root.'
+Write-Host 'PASS: canonical layout, consecutive builds, legacy coexistence, stale output rejection, locked files, recovery and summary.'

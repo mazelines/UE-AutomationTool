@@ -31,16 +31,12 @@ if "%BUILD_LOG_DIR%"=="" set "BUILD_LOG_DIR=LocalBuilds\Logs"
 if "%DISTRIBUTION_TYPE%"=="" set "DISTRIBUTION_TYPE=Developer"
 if "%BUILD_RESULT%"=="" set "BUILD_RESULT=0"
 
-REM BUILT_DIRECTORY가 설정되어 있으면 사용, 없으면 기본값 사용
-if not "%BUILT_DIRECTORY%"=="" (
-    set "BUILT_DIRECTORY=%BUILT_DIRECTORY%"
-    set "WINDOWS_BUILD_DIR=%BUILT_DIRECTORY%\Windows"
-    set "FINAL_ENGINE_DIR=%BUILT_DIRECTORY%\Engine"
-) else (
-    set "OUTPUT_DIR=%ROOT_DIR%\%BUILD_OUTPUT_DIR%"
-    set "WINDOWS_BUILD_DIR=%OUTPUT_DIR%\Windows"
-    set "FINAL_ENGINE_DIR=%OUTPUT_DIR%\Windows"
-)
+REM Keep BuildGraph's platform layout. Legacy flattened builds remain readable.
+if "%BUILT_DIRECTORY%"=="" set "BUILT_DIRECTORY=%ROOT_DIR%\%BUILD_OUTPUT_DIR%"
+set "FINAL_INSTALL_ROOT=%BUILT_DIRECTORY%"
+if exist "%BUILT_DIRECTORY%\Windows\" set "FINAL_INSTALL_ROOT=%BUILT_DIRECTORY%\Windows"
+set "WINDOWS_BUILD_DIR=%FINAL_INSTALL_ROOT%"
+set "FINAL_ENGINE_DIR=%FINAL_INSTALL_ROOT%\Engine"
 set "LOG_DIR=%BUILD_LOG_DIR%"
 if not "%BUILD_LOG_DIR:~1,1%"==":" if not "%BUILD_LOG_DIR:~0,2%"=="\\" set "LOG_DIR=%ROOT_DIR%\%BUILD_LOG_DIR%"
 if not exist "%LOG_DIR%" mkdir "%LOG_DIR%"
@@ -57,52 +53,14 @@ if "%BUILD_RESULT%" neq "0" (
     goto :save_summary
 )
 
-REM 빌드 출력 확인 (Windows 디렉토리 또는 Engine 디렉토리)
-REM 주의: 괄호 블록 안에서 set한 변수를 같은 블록에서 %VAR%로 읽으면 파싱 시점에 미리 확장되어 빈 값이 됨.
-REM       블록 밖(한 줄 if)에서 설정해야 이후 블록에서 %VAR%가 올바로 확장됨.
-set "SOURCE_ENGINE_DIR="
-set "TARGET_ENGINE_DIR="
-set "WINDOWS_DIR="
-if not "%BUILT_DIRECTORY%"=="" set "SOURCE_ENGINE_DIR=%BUILT_DIRECTORY%\Windows\Engine"
-if not "%BUILT_DIRECTORY%"=="" set "TARGET_ENGINE_DIR=%BUILT_DIRECTORY%\Engine"
-if not "%BUILT_DIRECTORY%"=="" set "WINDOWS_DIR=%BUILT_DIRECTORY%\Windows"
-
-set "BUILD_CHECK_DIR=%WINDOWS_BUILD_DIR%"
-if not "%SOURCE_ENGINE_DIR%"=="" if exist "%SOURCE_ENGINE_DIR%" set "BUILD_CHECK_DIR=%SOURCE_ENGINE_DIR%"
-if not "%TARGET_ENGINE_DIR%"=="" if exist "%TARGET_ENGINE_DIR%" set "BUILD_CHECK_DIR=%TARGET_ENGINE_DIR%"
-
-if not exist "%BUILD_CHECK_DIR%" (
-    echo [ERROR] Build output not found: %BUILD_CHECK_DIR%
+echo [2/5] Validating installed build layout...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%Finalize-InstalledBuild.ps1"
+if errorlevel 1 (
     set "BUILD_RESULT=1"
     goto :save_summary
 )
-
-echo       Build completed successfully!
-
-REM ----------------------------------------------------------------------------
-REM 2. 설치형 빌드 이동 (Windows\* -> BUILT_DIRECTORY\)
-REM    Engine만 옮기면 FeaturePacks/Templates가 Windows\에 남아 레이아웃이 쪼개짐.
-REM    Windows\ 전체 콘텐츠를 최종 위치로 이동해야 등록 가능한 엔진 루트가 됨.
-REM ----------------------------------------------------------------------------
-if not "%BUILT_DIRECTORY%"=="" (
-    echo [2/5] Moving installed build to final location...
-
-    if exist "%WINDOWS_DIR%" (
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%Finalize-InstalledBuild.ps1"
-        if errorlevel 1 (
-            set "BUILD_RESULT=1"
-            goto :save_summary
-        )
-        echo       Installed build moved successfully.
-    ) else (
-        echo [WARNING] Source directory not found: %WINDOWS_DIR%
-        if exist "%TARGET_ENGINE_DIR%" echo           Installed build already at final location.
-    )
-    echo.
-) else (
-    echo [2/5] Skipping installed build move ^(BUILT_DIRECTORY not set^).
-    echo.
-)
+echo       Installed root: %FINAL_INSTALL_ROOT%
+echo.
 
 REM ----------------------------------------------------------------------------
 REM 3. PDB 파일 정리
@@ -147,7 +105,7 @@ REM FINAL_ENGINE_DIR이 설정되어 있으면 사용, 없으면 WINDOWS_BUILD_D
 set "SIZE_DIR=%WINDOWS_BUILD_DIR%"
 if not "%FINAL_ENGINE_DIR%"=="" (
     if exist "%FINAL_ENGINE_DIR%" (
-        set "SIZE_DIR=%FINAL_ENGINE_DIR%"
+        set "SIZE_DIR=%FINAL_INSTALL_ROOT%"
     )
 )
 
@@ -196,7 +154,7 @@ set "SUMMARY_FILE=%LOG_DIR%\build_summary_%BUILD_TIMESTAMP%.txt"
         echo   Status: SUCCESS
         if not "%FINAL_ENGINE_DIR%"=="" (
             if exist "%FINAL_ENGINE_DIR%" (
-                echo   Output: %FINAL_ENGINE_DIR%
+                echo   Output: %FINAL_INSTALL_ROOT%
             ) else (
                 echo   Output: %WINDOWS_BUILD_DIR%
             )
@@ -226,7 +184,7 @@ if "%BUILD_RESULT%"=="0" (
     echo.
     if not "%FINAL_ENGINE_DIR%"=="" (
         if exist "%FINAL_ENGINE_DIR%" (
-            echo  Build Output: %FINAL_ENGINE_DIR%
+            echo  Build Output: %FINAL_INSTALL_ROOT%
         ) else (
             echo  Build Output: %WINDOWS_BUILD_DIR%
         )

@@ -351,9 +351,9 @@ let outputSize = { bytes: null, updatedAt: null };
 async function refreshOutputSize() {
   if (!repoRoot) return;
   try {
-    const config = await getInstallConfig();
-    const rel = config?.Paths?.OutputDirectory || "LocalBuilds\\Engine";
-    const dir = path.isAbsolute(rel) ? rel : path.join(repoRoot, rel);
+    const artifact = (await deployManager?.listArtifacts())?.find((item) => item.current);
+    if (!artifact?.path) { outputSize = { bytes: null, updatedAt: null }; return; }
+    const dir = artifact.path;
     const escaped = dir.replaceAll("'", "''");
     const result = await runPowerShell(["-Command",
       `if (Test-Path -LiteralPath '${escaped}') { (Get-ChildItem -LiteralPath '${escaped}' -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { 0 }`]);

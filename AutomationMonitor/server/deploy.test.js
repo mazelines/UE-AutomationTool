@@ -21,6 +21,8 @@ async function fixture(t, { notes = true, compressionFails = false, missingDrive
   const output = path.join(root, "engine");
   await fs.mkdir(logs);
   await fs.mkdir(output);
+  await fs.mkdir(path.join(output, "Engine", "Build"), { recursive: true });
+  await fs.writeFile(path.join(output, "Engine", "Build", "InstalledBuild.txt"), "fixture");
   const drive = path.join(root, "내 드라이브", "PublicShare", "UnrealEngine6");
   if (!missingDrive) await fs.mkdir(drive, { recursive: true });
   const timestamp = "20261005-123456";
@@ -56,6 +58,19 @@ async function fixture(t, { notes = true, compressionFails = false, missingDrive
   };
   return { manager, state, calls, wait, logs, drive };
 }
+
+test("compression uses the recorded Windows installation and excludes the legacy parent", async (t) => {
+  const f = await fixture(t);
+  const parent = (await f.manager.listArtifacts())[0].path;
+  const windows = path.join(parent, "Windows");
+  await fs.mkdir(path.join(windows, "Engine", "Build"), { recursive: true });
+  await fs.writeFile(path.join(windows, "Engine", "Build", "InstalledBuild.txt"), "new-build");
+  await fs.appendFile(path.join(f.logs, "build_summary_20261005-123456.txt"), `  Output: ${windows}\n`);
+  assert.equal((await f.manager.listArtifacts())[0].path, windows);
+  assert.equal((await f.manager.startDeploy({ targetId: "gdrive" })).ok, true);
+  assert.equal(f.calls[0].args.at(-1), path.join(windows, "*"));
+  await f.wait();
+});
 
 test("artifact readiness updates only after release notes finish and then permits deployment", async (t) => {
   const f = await fixture(t, { notes: false });

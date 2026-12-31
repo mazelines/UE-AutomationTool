@@ -21,9 +21,10 @@ Z.ai를 사용할 수 없으면 AI 요약 실패를 명시한 Git 근거 노트�
 .\Automation\Resume-InstalledBuildPostProcessing.ps1 -RepoRoot D:\UnrealEngine\epicUE6 -BuildTimestamp 20261105-152945
 ```
 
-이동은 `Windows`의 각 항목을 같은 볼륨 안에서 이름 변경하는 방식입니다. 기존 대상 폴더는 삭제하거나 병합하지 않습니다.
-대상 이름이 충돌하면 이동 전에 중단하며, OS 오류가 발생하면 상세 예외와 이동 경로를 로그에 남깁니다.
-부분 이동 상태에서는 이미 이동된 항목을 보존하고 남은 항목만 이어서 처리합니다.
+설치 루트는 BuildGraph가 만든 `BuiltDirectory/Windows`를 그대로 사용합니다. 후처리는 산출물을 상위 폴더로 옮기지 않습니다.
+`Engine`·`Templates`·`FeaturePacks`를 같은 설치 루트에 유지하고, 요약의 `Output`과 배포 압축 경로도 해당 루트를 가리킵니다.
+과거에 상위로 옮겨진 이전 빌드는 삭제하지 않으며 새 Windows 빌드의 배포에 포함하지 않습니다.
+Windows 폴더가 있는데 설치 표식이 없으면 이전 빌드로 대체하지 않고 중단합니다. 과거 평탄화 빌드의 요약 경로도 읽을 수 있습니다.
 일반 빌드의 후처리 로그도 `InstalledBuild-<timestamp>-postbuild.log`로 별도 저장합니다.
 
 ### Epic 직접 빌드 워크플로우

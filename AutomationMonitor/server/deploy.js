@@ -3,6 +3,7 @@ import fssync from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { ensureSevenZip } from "./seven-zip.js";
+import { resolveInstalledRoot } from "./installed-root.js";
 export { resolveSevenZip } from "./seven-zip.js";
 
 // Artifacts come from _postbuild.bat's build_summary_<ts>.txt files; only the
@@ -43,7 +44,8 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
         const record = parseSummary(await fs.readFile(path.join(logDir, name), "utf8"));
         const ok = record.Status === "SUCCESS";
         const timestamp = record.Timestamp || name.replace(/^build_summary_|\.txt$/g, "");
-        const isCurrent = ok && name === names[0] && !currentAssigned && fssync.existsSync(outDir);
+        const installedRoot = resolveInstalledRoot({ repoRoot, outputDirectory: outDir, summaryOutput: record.Output });
+        const isCurrent = ok && name === names[0] && !currentAssigned && Boolean(installedRoot);
         if (isCurrent) currentAssigned = true;
         artifacts.push({
           id: `${record.Version || "?"}.${record["Build Number"] || timestamp}`,
@@ -54,7 +56,7 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
           withDDC: record["With DDC"] === "true",
           ok,
           current: isCurrent,
-          path: isCurrent ? outDir : null,
+          path: isCurrent ? installedRoot : null,
           sizeBytes: isCurrent ? getOutputBytes() : null,
           builtAt: timestamp,
           releaseNotesExists: ["md", "txt"].some((ext) => fssync.existsSync(path.join(logDir, `releasseNote_${timestamp}.${ext}`))),
