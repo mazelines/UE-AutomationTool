@@ -28,7 +28,7 @@ export function createRepoRegistry(filePath) {
     if (!repoPath || !repoPath.trim()) return { ok: false, error: "저장소 경로를 입력하세요." };
     const resolved = path.resolve(repoPath.trim());
     if (!fssync.existsSync(path.join(resolved, ".git"))) {
-      return { ok: false, error: `${resolved} 는 git 저장소가 아닙니다 (.git 폴더 없음).` };
+      return { ok: false, error: `${resolved} 는 git 저장소가 아닙니다 (.git 폴더 없음). 저장소 추가는 이미 클론된 경로만 등록합니다. 아직 클론이 없다면 아래 "언리얼 엔진 직접 클론"에서 클론 경로로 지정하세요.` };
     }
     await load();
     if (data.repos.some((r) => path.resolve(r.path) === resolved)) {

@@ -41,9 +41,8 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
   const [pathValue, setPathValue] = useState("");
   const [browsing, setBrowsing] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("register");
   const [clonePath, setClonePath] = useState("");
-  const [cloneUrl, setCloneUrl] = useState("https://github.com/EpicGames/UnrealEngine.git");
-  const [cloneBranch, setCloneBranch] = useState("ue6-main");
   const inputStyle = {
     border: "1px solid var(--border)", background: "var(--surface)",
     color: "var(--text)", borderRadius: 7, padding: "7px 9px", outline: "none"
@@ -64,7 +63,7 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
     if (!clonePath.trim() || busy || cloneActive) return;
     setBusy(true);
     try {
-      await onClone({ name, path: clonePath, url: cloneUrl, branch: cloneBranch });
+      await onClone({ path: clonePath });
     } finally {
       setBusy(false);
     }
@@ -78,7 +77,7 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
           <button className="btn tiny" onClick={onClose}>닫기</button>
         </div>
         <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 9, maxHeight: "42vh", overflowY: "auto" }}>
-          {repos.length === 0 && <div className="browse-empty">등록된 저장소가 없습니다. 아래에서 로컬에 클론된 언리얼 엔진 저장소를 추가하세요.</div>}
+          {repos.length === 0 && <div className="browse-empty">등록된 저장소가 없습니다. 이미 클론한 저장소는 "기존 저장소 등록" 탭에서 경로만 등록하면 됩니다. 새로 클론하려면 "새로 클론" 탭에서 클론 경로와 브랜치만 지정하세요.</div>}
           {repos.map((repo) => (
             <div
               key={repo.id}
@@ -103,56 +102,59 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
             </div>
           ))}
         </div>
-        <div className="modal-foot" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input placeholder="이름 (선택)" value={name} onChange={(event) => setName(event.target.value)} style={{ ...inputStyle, flex: "0 0 140px" }} />
-            <input
-              placeholder="F:\UnrealEngine\ue6-main"
-              value={pathValue}
-              onChange={(event) => setPathValue(event.target.value)}
-              onKeyDown={(event) => { if (event.key === "Enter") submitAdd(); }}
-              style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
-            />
-            <button className="btn sm" onClick={() => setBrowsing("add")}>찾아보기</button>
+        <div className="modal-foot" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              className="btn sm"
+              style={mode === "register" ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }}
+              onClick={() => setMode("register")}
+            >기존 저장소 등록</button>
+            <button
+              className="btn sm"
+              style={mode === "clone" ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }}
+              onClick={() => setMode("clone")}
+            >새로 클론</button>
           </div>
-          <button className="btn accent sm" disabled={busy || !pathValue.trim()} onClick={submitAdd}>저장소 추가</button>
-
-          <div style={{ borderTop: "1px solid var(--border)", marginTop: 6, paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600 }}>언리얼 엔진 직접 클론 · 단일 브랜치</div>
-            <div style={{ fontSize: 11, color: "var(--text-mute)" }}>클론 경로를 지정하면 서버가 직접 클론·등록·선택합니다. 클론한 저장소는 빌드 사이에 항상 원격 브랜치 위로 리베이스가 유지됩니다.</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                placeholder="클론 경로 · F:\UnrealEngine\ue6-main"
-                value={clonePath}
-                onChange={(event) => setClonePath(event.target.value)}
-                style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
-              />
-              <button className="btn sm" onClick={() => setBrowsing("clone")}>찾아보기</button>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                placeholder="https://github.com/EpicGames/UnrealEngine.git"
-                value={cloneUrl}
-                onChange={(event) => setCloneUrl(event.target.value)}
-                style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)", fontSize: 11.5 }}
-              />
-              <input
-                placeholder="ue6-main"
-                value={cloneBranch}
-                onChange={(event) => setCloneBranch(event.target.value)}
-                style={{ ...inputStyle, flex: "0 0 120px", fontFamily: "var(--font-mono)", fontSize: 11.5 }}
-              />
-            </div>
-            {cloneActive && (
-              <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
-                클론 중…{cloneActive.progress != null ? ` ${cloneActive.progress}%` : ""} · <span style={{ fontFamily: "var(--font-mono)" }}>{cloneActive.path}</span>
+          {mode === "register" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>이미 클론된 저장소(.git 있음)의 경로만 등록합니다.</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input placeholder="이름 (선택)" value={name} onChange={(event) => setName(event.target.value)} style={{ ...inputStyle, flex: "0 0 140px" }} />
+                <input
+                  placeholder="기존 클론 경로 · 예: F:\UnrealEngine\ue6-main"
+                  value={pathValue}
+                  onChange={(event) => setPathValue(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") submitAdd(); }}
+                  style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
+                />
+                <button className="btn sm" onClick={() => setBrowsing("add")}>찾아보기</button>
               </div>
-            )}
-            {!cloneActive && clone?.last && !clone.last.ok && (
-              <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>클론 실패: {clone.last.error}</div>
-            )}
-            <button className="btn accent sm" disabled={busy || isRunning || Boolean(cloneActive) || !clonePath.trim()} onClick={submitClone}>{cloneActive ? "클론 진행 중…" : "클론 시작"}</button>
-          </div>
+              <button className="btn accent sm" disabled={busy || !pathValue.trim()} onClick={submitAdd}>저장소 추가</button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>클론할 경로만 지정하면 됩니다. EpicGames/UnrealEngine의 ue6-main 단일 브랜치로 클론·등록·선택하며, 이후 빌드 사이에 항상 원격 브랜치 위로 리베이스가 유지됩니다.</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  placeholder="클론 경로 · F:\UnrealEngine\ue6-main"
+                  value={clonePath}
+                  onChange={(event) => setClonePath(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") submitClone(); }}
+                  style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
+                />
+                <button className="btn sm" onClick={() => setBrowsing("clone")}>찾아보기</button>
+              </div>
+              {cloneActive && (
+                <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
+                  클론 중…{cloneActive.progress != null ? ` ${cloneActive.progress}%` : ""} · <span style={{ fontFamily: "var(--font-mono)" }}>{cloneActive.path}</span>
+                </div>
+              )}
+              {!cloneActive && clone?.last && !clone.last.ok && (
+                <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>클론 실패: {clone.last.error}</div>
+              )}
+              <button className="btn accent sm" disabled={busy || isRunning || Boolean(cloneActive) || !clonePath.trim()} onClick={submitClone}>{cloneActive ? "클론 진행 중…" : "클론 시작"}</button>
+            </div>
+          )}
         </div>
       </div>
       {browsing && (
