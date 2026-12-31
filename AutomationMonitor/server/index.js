@@ -371,7 +371,7 @@ setInterval(refreshOutputSize, 30 * 60 * 1000);
 // regardless of whether the run came from the monitor or the scheduled task.
 setInterval(() => { if (piManager.isActive() || releaseNotesManager.isActive()) return; deployManager?.checkAutoDeploy().catch(() => {}); }, 60 * 1000);
 
-const gitAuth = createGitAuth({ credentialsFile: path.join(appRoot, "git-credentials") });
+const gitAuth = createGitAuth();
 
 const gitOAuthConfigPath = path.join(appRoot, "git-oauth.json");
 const gitOAuth = createGitOAuth({
@@ -383,7 +383,6 @@ const gitOAuth = createGitOAuth({
 });
 
 const upstreamFetcher = createUpstreamFetcher({
-  gitHelperArgs: gitAuth.helperArgs,
   getContext: async () => {
     const root = repoRoot;
     const currentWorkspace = workspace;
@@ -403,7 +402,6 @@ const cloneManager = createCloneManager({
   appRoot,
   registry: repoRegistry,
   activateRepo,
-  gitHelperArgs: gitAuth.helperArgs,
   isBusy: async () => Boolean(activeRun || piManager.isActive() || releaseNotesManager.isActive() || deployManager?.getActive() || (await getTaskSummary()).state === "Running"),
   log: appendMonitorLog
 });

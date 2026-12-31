@@ -336,7 +336,7 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
               )}
               {oauthState?.phase === "done" && <div style={{ fontSize: 11.5, color: "var(--success, #4caf50)" }}>OAuth 인증 완료 · {oauthState.username}</div>}
               {oauthState?.phase === "error" && <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>OAuth 실패: {oauthState.error}</div>}
-              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, fontSize: 11, color: "var(--text-mute)" }}>수동 토큰 저장(대체 수단): 호스트별 자격 증명을 서버 로컬 credential-store 파일에 보관합니다. 토큰은 서버 PC의 로컬 화면에서만 저장할 수 있습니다.</div>
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, fontSize: 11, color: "var(--text-mute)" }}>서버 실행 계정의 기존 Git 인증을 사용합니다. 웹 인증이나 수동 저장 시 일반 Git의 자격 증명도 변경될 수 있습니다.</div>
               <input
                 placeholder={authProvider === "gitlab" ? "gitlab.com 또는 self-hosted 주소" : authProvider === "gitea" ? "gitea.example.com" : "github.com"}
                 value={authProvider === "github" ? "github.com" : authHost}
@@ -350,10 +350,10 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
               </div>
               <button className="btn accent sm" disabled={authBusy || (authProvider !== "github" && !authHost.trim()) || !authUser.trim() || !authToken} onClick={storeCredential}>자격 증명 저장</button>
               {authProvider === "github" && (
-                <button className="btn sm" disabled={authBusy} onClick={openGitHubLogin}>GCM 브라우저 로그인 창 열기 (터미널용)</button>
+                <button className="btn sm" disabled={authBusy} onClick={openGitHubLogin}>GCM 브라우저 로그인 창 열기</button>
               )}
               <div style={{ fontSize: 11.5, color: authStatus?.ok ? "var(--success, #4caf50)" : "var(--text-mute)" }}>
-                {authStatus == null ? "인증 상태 확인 중…" : authStatus.ok ? `인증됨 · ${authStatus.host}` : `인증 안 됨 · ${authCheckHost || "호스트 미지정"}`}
+                {authStatus == null ? "인증 상태 확인 중…" : authStatus.ok ? `자격 증명 확인됨 · ${authStatus.host}` : `자격 증명 미확인 · ${authCheckHost || "호스트 미지정"}`}
               </div>
             </div>
           )}

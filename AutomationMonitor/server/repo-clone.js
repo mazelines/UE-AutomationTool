@@ -15,7 +15,6 @@ export const DEFAULT_CLONE_BRANCH = "ue6-main";
 export function createCloneManager({ appRoot, registry, activateRepo, isBusy, log,
   intervalMs = 5 * 60 * 1000, now = Date.now,
   spawnProcess = spawn,
-  gitHelperArgs = [],
   killTree = (pid) => execute("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }),
   runGit = (args, cwd) => execute("git", args, { cwd, windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" } })
@@ -54,7 +53,7 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
     }
 
     const logPath = path.join(appRoot, `clone-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
-    const args = [...gitHelperArgs, "-c", "http.version=HTTP/1.1", "clone", "--single-branch", "--branch", cloneBranch, "--no-tags", "--progress", cloneUrl, resolved];
+    const args = ["-c", "http.version=HTTP/1.1", "clone", "--single-branch", "--branch", cloneBranch, "--no-tags", "--progress", cloneUrl, resolved];
     const child = spawnProcess("git", args, { windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" } });
     const startedAt = new Date().toISOString();
     activeChild = child;
@@ -67,7 +66,11 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
       fs.appendFile(logPath, text, "utf8").catch(() => {});
     };
     child.stdout?.on("data", appendLog);
-    child.stderr?.on("data", appendLog);
+    let stderrTail = "";
+    child.stderr?.on("data", (data) => {
+      stderrTail = (stderrTail + data.toString()).slice(-4096);
+      appendLog(data);
+    });
     let spawnError = null;
     child.on("error", (error) => {
       if (error.code === "ENOENT") error.message = "git을 찾을 수 없습니다. Git 설치 후 다시 시도하세요.";
@@ -78,7 +81,14 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
       activeChild = null;
       if (cancelled) return;
       const ok = code === 0 && !spawnError;
-      const failure = spawnError?.message || (ok ? null : `git clone code ${code}`);
+      let failure = spawnError?.message || (ok ? null : `git clone code ${code}`);
+      if (!ok && !spawnError) {
+        if (/invalid username or token|authentication failed/i.test(stderrTail)) {
+          failure += " — 인증이 거부되었습니다. Git 인증에서 계정과 토큰을 확인하고 다시 인증하세요.";
+        } else if (/could not read (username|password)/i.test(stderrTail)) {
+          failure += " — 인증 정보를 읽을 수 없습니다. Git 인증에서 해당 호스트에 로그인하세요.";
+        }
+      }
       if (ok) {
         const added = await registry.add(name, resolved, { url: cloneUrl, branch: cloneBranch });
         if (added.ok) {
@@ -133,7 +143,7 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
         return;
       }
     }
-    await git([...gitHelperArgs, "-c", "http.version=HTTP/1.1", "fetch", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], cwd);
+    await git(["-c", "http.version=HTTP/1.1", "fetch", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], cwd);
     const local = await git(["rev-parse", "HEAD"], cwd);
     const remote = await git(["rev-parse", `refs/remotes/origin/${branch}`], cwd);
     if (local === remote) return;

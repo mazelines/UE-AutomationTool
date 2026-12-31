@@ -41,6 +41,10 @@ async function fixture(t, { cloneFails = false, busy = false, gitOverrides = {} 
           await fs.writeFile(path.join(cloneTarget, "partial"), "x");
         }
         child.stderr.emit("data", Buffer.from("Receiving objects:  45% (1/2)\n"));
+        if (typeof cloneFails === "string") {
+          child.stderr.emit("data", Buffer.from(cloneFails.slice(0, 12)));
+          child.stderr.emit("data", Buffer.from(cloneFails.slice(12)));
+        }
         child.emit("close", cloneFails ? 128 : 0);
       }, 10);
       return child;
@@ -115,6 +119,19 @@ test("non-empty target directory is rejected", async (t) => {
   assert.match(result.error, /비어 있지 않은/);
   assert.equal(f.calls.length, 0);
 });
+
+for (const [message, hint] of [
+  ["remote: Invalid username or token. sensitive", /인증이 거부/],
+  ["fatal: could not read Username for sensitive", /인증 정보를 읽을 수 없습니다/],
+]) {
+  test(`clone explains authentication errors without echoing stderr (${hint})`, async (t) => {
+    const f = await fixture(t, { cloneFails: message });
+    await f.manager.startClone({ path: f.cloneTarget });
+    await f.wait();
+    assert.match(f.manager.getLast().error, hint);
+    assert.doesNotMatch(f.manager.getLast().error, /sensitive/);
+  });
+}
 
 test("failed clone removes the partial directory and records the error", async (t) => {
   const f = await fixture(t, { cloneFails: true });
