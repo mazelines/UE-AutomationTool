@@ -50,6 +50,9 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
   const [authToken, setAuthToken] = useState("");
   const [authStatus, setAuthStatus] = useState(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [oauthCfg, setOauthCfg] = useState(null);
+  const [oauthState, setOauthState] = useState(null);
+  const [oauthBusy, setOauthBusy] = useState(false);
   const inputStyle = {
     border: "1px solid var(--border)", background: "var(--surface)",
     color: "var(--text)", borderRadius: 7, padding: "7px 9px", outline: "none"
@@ -109,6 +112,63 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
     const timer = setInterval(() => refreshAuthStatus(), 10000);
     return () => clearInterval(timer);
   }, [mode, authProvider, authHost]);
+
+  async function refreshOAuth() {
+    try {
+      const [cfg, st] = await Promise.all([
+        api("/api/git-auth/oauth/config"),
+        api(`/api/git-auth/oauth/state?provider=${authProvider}`)
+      ]);
+      setOauthCfg(cfg);
+      setOauthState(st);
+    } catch {}
+  }
+
+  useEffect(() => {
+    if (mode !== "auth") return;
+    refreshOAuth();
+    const timer = setInterval(() => {
+      refreshOAuth();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [mode, authProvider]);
+
+  async function saveOAuthConfig() {
+    if (oauthBusy) return;
+    setOauthBusy(true);
+    try {
+      const cfg = oauthCfg?.[authProvider] || {};
+      const result = await api("/api/git-auth/oauth/config", { method: "POST", body: JSON.stringify({ provider: authProvider, clientId: cfg.clientId, host: cfg.host }) });
+      if (result?.ok) await refreshOAuth();
+    } finally {
+      setOauthBusy(false);
+    }
+  }
+
+  async function startOAuth() {
+    if (oauthBusy) return;
+    setOauthBusy(true);
+    try {
+      const result = await api("/api/git-auth/oauth/start", { method: "POST", body: JSON.stringify({ provider: authProvider }) });
+      if (result?.ok) {
+        if (result.mode === "device") window.open(result.verificationUrl, "_blank");
+        else window.open(result.authorizeUrl, "_blank");
+        await refreshOAuth();
+      }
+    } finally {
+      setOauthBusy(false);
+    }
+  }
+
+  async function cancelOAuth() {
+    setOauthBusy(true);
+    try {
+      await api("/api/git-auth/oauth/cancel", { method: "POST", body: JSON.stringify({ provider: authProvider }) });
+      await refreshOAuth();
+    } finally {
+      setOauthBusy(false);
+    }
+  }
 
   async function openGitHubLogin() {
     setAuthBusy(true);
@@ -242,10 +302,41 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
                   <button key={id} className="btn sm" style={authProvider === id ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }} onClick={() => { setAuthProvider(id); setAuthStatus(null); }}>{label}</button>
                 ))}
               </div>
-              {authProvider === "github" && (
-                <div style={{ fontSize: 11, color: "var(--text-mute)" }}>서버 클론에는 아래 토큰 저장이 필요합니다. 터미널에서 직접 git을 쓸 때는 GCM 브라우저 로그인도 사용할 수 있습니다.</div>
+              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>OAuth 웹 인증: 제공자별 OAuth 앱을 1회 등록하고 Client ID를 저장한 뒤 웹 인증을 시작하세요. 인증 페이지에서 완료하면 토큰이 자동 저장됩니다. (GitHub: OAuth App + Device Flow, GitLab·Gitea: PKCE 공개 클라이언트, 콜백 http://127.0.0.1:4174/api/git-auth/oauth/callback/&lt;provider&gt;)</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  placeholder="OAuth Client ID"
+                  value={oauthCfg?.[authProvider]?.clientId || ""}
+                  onChange={(event) => setOauthCfg((c) => ({ ...c, [authProvider]: { ...(c?.[authProvider] || {}), clientId: event.target.value } }))}
+                  style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)", fontSize: 12 }}
+                />
+                {authProvider !== "github" && (
+                  <input
+                    placeholder={authProvider === "gitlab" ? "gitlab.com" : "gitea.example.com"}
+                    value={oauthCfg?.[authProvider]?.host || ""}
+                    onChange={(event) => setOauthCfg((c) => ({ ...c, [authProvider]: { ...(c?.[authProvider] || {}), host: event.target.value } }))}
+                    style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)", fontSize: 12 }}
+                  />
+                )}
+                <button className="btn sm" disabled={oauthBusy} onClick={saveOAuthConfig}>설정 저장</button>
+              </div>
+              {oauthState?.phase === "pending" ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {oauthState.userCode && (
+                    <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: 2, fontFamily: "var(--font-mono)" }}>코드: {oauthState.userCode}</div>
+                  )}
+                  <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>웹 인증 페이지에서 승인하면 자동으로 완료됩니다.</div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button className="btn sm" onClick={() => window.open(oauthState.verificationUrl || oauthState.authorizeUrl || "about:blank", "_blank")}>인증 페이지 다시 열기</button>
+                    <button className="btn sm" disabled={oauthBusy} onClick={cancelOAuth}>인증 취소</button>
+                  </div>
+                </div>
+              ) : (
+                <button className="btn accent sm" disabled={oauthBusy || !oauthCfg?.[authProvider]?.clientId} onClick={startOAuth}>웹 인증 시작</button>
               )}
-              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>호스트별 자격 증명을 서버 로컬 credential-store 파일에 보관합니다. 토큰은 서버 PC의 로컬 화면에서만 저장할 수 있습니다.</div>
+              {oauthState?.phase === "done" && <div style={{ fontSize: 11.5, color: "var(--success, #4caf50)" }}>OAuth 인증 완료 · {oauthState.username}</div>}
+              {oauthState?.phase === "error" && <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>OAuth 실패: {oauthState.error}</div>}
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, fontSize: 11, color: "var(--text-mute)" }}>수동 토큰 저장(대체 수단): 호스트별 자격 증명을 서버 로컬 credential-store 파일에 보관합니다. 토큰은 서버 PC의 로컬 화면에서만 저장할 수 있습니다.</div>
               <input
                 placeholder={authProvider === "gitlab" ? "gitlab.com 또는 self-hosted 주소" : authProvider === "gitea" ? "gitea.example.com" : "github.com"}
                 value={authProvider === "github" ? "github.com" : authHost}

@@ -259,7 +259,10 @@ AutomationMonitor는 `Automation/`(파이프라인 스크립트)와 함께 자�
 
 - **등록**: 로컬 경로(폴더 찾아보기 지원)를 입력해 UE 클론을 등록합니다. `.git`이 있어야 합니다. 처음 등록한 저장소가 자동으로 활성 저장소가 됩니다.
 - **직접 클론**: 같은 모달의 "새로 클론" 탭에서 **상위 디렉토리**(찾아보기 지원)와 **클론 폴더 이름**만 지정하면 서버가 `git clone --single-branch --no-tags`로 EpicGames/UnrealEngine의 `ue6-main` 브랜치를 직접 클론한 뒤 등록·활성화합니다. 진행률이 모달에 표시되고, 실패하면 부분 클론 폴더를 정리하며, 진행 중에는 **클론 취소**로 중단할 수 있습니다. 클론에는 아래 Git 인증이 필요합니다.
-- **Git 인증**: "Git 인증" 탭에서 GitHub·GitLab·Gitea 호스트별 사용자 이름+토큰을 저장합니다. 자격 증명은 서버 로컬 `AutomationMonitor/git-credentials` 파일(credential-store, git 제외)에 보관되며 서버의 모든 git 작업(클론·fetch·리베이스)이 이 저장소만 사용합니다 — 콘솔 없는 서버 환경에서 GCM 대화형 프롬프트가 멈추는 문제를 피하기 위한 설계입니다. 토큰 저장은 서버 PC의 로컬 화면에서만 가능합니다. GitHub는 터미널용 GCM 브라우저 로그인 창도 별도로 열 수 있습니다.
+- **Git 인증**: "Git 인증" 탭에서 GitHub·GitLab·Gitea **OAuth 웹 인증**을 지원합니다. 제공자별 OAuth 앱을 1회 등록하고 Client ID를 저장한 뒤 "웹 인증 시작"을 누르면 제공자 웹 인증 페이지가 열리고, 승인 완료 시 토큰이 자동 저장되어 인증됨으로 표시됩니다.
+  - GitHub: OAuth App 등록(github.com/settings/developers) 후 Device Flow 사용 — 앱 설정에서 Device Flow를 활성화하고 Client ID를 저장하면 코드 입력 페이지(github.com/login/device)가 열립니다.
+  - GitLab·Gitea: 애플리케이션 등록 시 Redirect URI를 `http://127.0.0.1:4174/api/git-auth/oauth/callback/gitlab`(또는 `gitea`)로 지정하고 PKCE 공개 클라이언트(Confidential 해제)로 만듭니다. GitLab은 gitlab.com 또는 self-hosted 호스트, Gitea는 인스턴스 호스트를 함께 저장합니다.
+  - 저장된 토큰은 서버 로컬 `AutomationMonitor/git-credentials`(credential-store, git 제외)에 보관되며 클론·fetch·리베이스 등 서버 git 작업이 사용합니다. 수동 토큰 붙여넣기도 대체 수단으로 남아 있습니다. 토큰·Client ID 설정은 서버 PC의 로컬 화면에서만 가능합니다.
 - **리베이스 유지**: 직접 클론한 저장소는 빌드·배포·에이전트가 쉬는 동안 5분 간격으로 `origin/<브랜치>`를 fetch하고 로컬 브랜치를 그 위로 리베이스(`--rebase-merges`)합니다. 로컬 패치 커밋은 항상 최신 Epic 소스 위에 유지됩니다. tracked 변경이 있거나 미완료 Git 작업이 있으면 건너뛰고, 충돌 시에는 `rebase --abort`로 이전 상태를 보존한 뒤 모니터 로그에 남깁니다.
 - **전환**: 목록에서 다른 저장소를 선택하면 즉시 활성 저장소가 바뀝니다. 빌드가 실행 중일 때는 전환·삭제할 수 없습니다.
 - **저장 위치**: 등록된 저장소 목록·활성 선택은 `AutomationMonitor/repos.json`에 저장됩니다 (호스트별 경로라 git에 커밋되지 않음). 각 저장소의 빌드 설정·Run 옵션·배포 타깃·알림 임계값은 해당 저장소의 `LocalBuilds/AutomationMonitor/workspace.json`에 독립적으로 저장됩니다.
@@ -363,6 +366,11 @@ AutomationMonitor/
 | GET | `/api/git-auth/status` | 호스트별 자격 증명 저장 여부 (`?host=`) |
 | POST | `/api/git-auth/store` | 호스트별 토큰 저장 (로컬 전용, `{ host, username, token }`) |
 | POST | `/api/git-auth/github` | GCM 브라우저 로그인 창 열기 (로컬 전용, 터미널용) |
+| GET/POST | `/api/git-auth/oauth/config` | OAuth Client ID·호스트 조회/저장 (POST 로컬 전용) |
+| POST | `/api/git-auth/oauth/start` | OAuth 웹 인증 시작 (device 코드 또는 authorize URL 반환) |
+| GET | `/api/git-auth/oauth/state` | 인증 진행 상태 (`?provider=`) |
+| POST | `/api/git-auth/oauth/cancel` | 진행 중 인증 취소 |
+| GET | `/api/git-auth/oauth/callback/<provider>` | OAuth 리다이렉트 콜백(토큰 교환·자동 저장) |
 | DELETE | `/api/repos/:id` | 저장소 삭제 |
 | POST | `/api/repos/active` | 활성 저장소 전환 (`{ id }`) |
 

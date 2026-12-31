@@ -16,4 +16,5 @@ client_secret*.json
 service-account*.json
 rclone.conf
 git-credentials
+git-oauth.json
 LocalBuilds/

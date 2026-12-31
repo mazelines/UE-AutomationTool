@@ -16,6 +16,7 @@ import { createWorkspace, DEFAULT_RUN_OPTIONS, DEFAULT_BUILD_CONFIG, DEFAULT_AI_
 import { createRepoRegistry } from "./repos.js";
 import { createCloneManager } from "./repo-clone.js";
 import { createGitAuth } from "./git-auth.js";
+import { createGitOAuth } from "./git-oauth.js";
 import { diagnoseRun } from "./ai/index.js";
 import { ensureDebuggingTools } from "./debugging-tools.js";
 import { ensureSevenZip } from "./seven-zip.js";
@@ -371,6 +372,15 @@ setInterval(refreshOutputSize, 30 * 60 * 1000);
 setInterval(() => { if (piManager.isActive() || releaseNotesManager.isActive()) return; deployManager?.checkAutoDeploy().catch(() => {}); }, 60 * 1000);
 
 const gitAuth = createGitAuth({ credentialsFile: path.join(appRoot, "git-credentials") });
+
+const gitOAuthConfigPath = path.join(appRoot, "git-oauth.json");
+const gitOAuth = createGitOAuth({
+  port,
+  loadConfig: async () => { try { return JSON.parse(await fs.readFile(gitOAuthConfigPath, "utf8")); } catch { return {}; } },
+  saveConfig: async (config) => { await fs.writeFile(gitOAuthConfigPath, JSON.stringify(config, null, 2), "utf8"); },
+  storeCredential: (input) => gitAuth.store(input),
+  log: appendMonitorLog
+});
 
 const upstreamFetcher = createUpstreamFetcher({
   gitHelperArgs: gitAuth.helperArgs,
@@ -1020,6 +1030,33 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/git-auth/github" && req.method === "POST") {
       if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
       return sendJson(res, 200, gitAuth.openGitHubLogin());
+    }
+    const oauthLocalOnly = () => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+    if (url.pathname === "/api/git-auth/oauth/config" && req.method === "GET") {
+      return sendJson(res, 200, await gitOAuth.getConfig());
+    }
+    if (url.pathname === "/api/git-auth/oauth/config" && req.method === "POST") {
+      if (!oauthLocalOnly()) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      const body = await readBody(req);
+      return sendJson(res, 200, await gitOAuth.setConfig(body.provider, body));
+    }
+    if (url.pathname === "/api/git-auth/oauth/start" && req.method === "POST") {
+      if (!oauthLocalOnly()) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      return sendJson(res, 200, await gitOAuth.start((await readBody(req)).provider));
+    }
+    if (url.pathname === "/api/git-auth/oauth/state" && req.method === "GET") {
+      return sendJson(res, 200, gitOAuth.getState(url.searchParams.get("provider") || "github"));
+    }
+    if (url.pathname === "/api/git-auth/oauth/cancel" && req.method === "POST") {
+      if (!oauthLocalOnly()) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      return sendJson(res, 200, gitOAuth.cancel((await readBody(req)).provider));
+    }
+    const oauthCallback = /^\/api\/git-auth\/oauth\/callback\/(github|gitlab|gitea)$/.exec(url.pathname);
+    if (oauthCallback && req.method === "GET") {
+      const result = await gitOAuth.callback(oauthCallback[1], Object.fromEntries(url.searchParams));
+      const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`<!doctype html><meta charset="utf-8"><title>Git 인증</title><body style="font-family:sans-serif;padding:40px"><h2>${result.ok ? "인증 완료" : "인증 실패"}</h2><p>${result.ok ? "이 창을 닫고 모니터로 돌아가세요." : escape(result.error || "")}</p></body>`);
     }
     const repoIdMatch = /^\/api\/repos\/([^/]+)$/.exec(url.pathname);
     if (repoIdMatch && req.method === "DELETE") {

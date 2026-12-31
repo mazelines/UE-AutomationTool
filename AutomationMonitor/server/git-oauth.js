@@ -122,7 +122,7 @@ export function createGitOAuth({ port, loadConfig, saveConfig, storeCredential, 
       const session = {
         kind: "device", phase: "pending", clientId,
         deviceCode: json.device_code, userCode: json.user_code, verificationUrl: json.verification_uri,
-        interval: json.interval || 5, expiresAt: now() + (json.expires_in || 900) * 1000
+        interval: json.interval ?? 5, expiresAt: now() + (json.expires_in || 900) * 1000
       };
       pending.set(provider, session);
       session.timer = setTimeout(() => pollDevice(provider, session), session.interval * 1000);
@@ -138,7 +138,7 @@ export function createGitOAuth({ port, loadConfig, saveConfig, storeCredential, 
       client_id: clientId, redirect_uri: redirectUri, response_type: "code", state,
       code_challenge: challenge, code_challenge_method: "S256", scope: spec.scope
     }).toString();
-    pending.set(provider, { kind: "code", phase: "pending", state, verifier, host, redirectUri, clientId, expiresAt: now() + 10 * 60 * 1000 });
+    pending.set(provider, { kind: "code", phase: "pending", state, verifier, host, redirectUri, clientId, authorizeUrl, expiresAt: now() + 10 * 60 * 1000 });
     return { ok: true, mode: "authorize", authorizeUrl };
   }
 
@@ -184,7 +184,7 @@ export function createGitOAuth({ port, loadConfig, saveConfig, storeCredential, 
     }
     return {
       phase: session.phase, userCode: session.userCode, verificationUrl: session.verificationUrl,
-      username: session.username, error: session.error
+      authorizeUrl: session.authorizeUrl, username: session.username, error: session.error
     };
   }
 
