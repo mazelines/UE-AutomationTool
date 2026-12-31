@@ -1,10 +1,15 @@
 import fs from "node:fs/promises";
 import fssync from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { ensureSevenZip } from "./seven-zip.js";
+import { ensureRclone, parseDriveFolderId } from "./rclone.js";
 import { resolveInstalledRoot } from "./installed-root.js";
 export { resolveSevenZip } from "./seven-zip.js";
+export { resolveRclone } from "./rclone.js";
+
+const execute = promisify(execFile);
 
 // Artifacts come from _postbuild.bat's build_summary_<ts>.txt files; only the
 // newest successful build physically exists (the output directory is reused).
@@ -17,7 +22,9 @@ function parseSummary(text) {
   return record;
 }
 
-export function createDeployManager({ repoRoot, monitorLogRoot, store, getTargets, getAutoDeploy, getFormat, getInstallConfig, appendMonitorLog, machineUser, getOutputBytes, spawnProcess = spawn, ensureCompressor = ensureSevenZip }) {
+export function createDeployManager({ repoRoot, monitorLogRoot, store, getTargets, getAutoDeploy, getFormat, getInstallConfig, appendMonitorLog, machineUser, getOutputBytes, spawnProcess = spawn, ensureCompressor = ensureSevenZip, ensureUploader = ensureRclone,
+  runTool = (command, args) => execute(command, args, { windowsHide: true, timeout: 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
+}) {
   let activeDeploy = null;
 
   const resolveDir = (value, fallback) => {
@@ -89,8 +96,9 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
     if (!target.real) return { ok: false, error: `${target.name || target.id} 타깃은 아직 스텁입니다 (SMB만 실배포 지원).` };
     if (!target.path) return { ok: false, error: "타깃 경로가 설정되지 않았습니다. Distribution Targets에서 경로를 입력하세요." };
     const isDrive = target.id === "gdrive";
-    if (isDrive && !path.isAbsolute(target.path)) {
-      return { ok: false, error: "Google Drive 데스크톱 앱의 동기화 폴더 절대 경로를 지정하세요." };
+    const folderId = isDrive ? parseDriveFolderId(target.path) : null;
+    if (isDrive && !folderId) {
+      return { ok: false, error: "구글 드라이브 폴더 링크를 입력하세요 (https://drive.google.com/drive/folders/…). 폴더 ID나 로컬 경로는 지원하지 않습니다." };
     }
 
     const artifacts = await listArtifacts();
@@ -99,21 +107,25 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
     if (isDrive && !fssync.existsSync(current.releaseNotesPath)) return { ok: false, error: "릴리스 노트가 아직 없거나 생성 중입니다. releasseNote 파일 생성 후 다시 배포하세요." };
 
     const compressor = await ensureCompressor();
+    let uploader = null;
+    if (isDrive) {
+      uploader = await ensureUploader();
+      let remotes = "";
+      try {
+        ({ stdout: remotes } = await runTool(uploader, ["listremotes"]));
+      } catch (error) {
+        return { ok: false, error: `rclone 실행 실패: ${error.message}` };
+      }
+      if (!remotes.split(/\r?\n/).some((line) => line.trim() === "gdrive:")) {
+        return { ok: false, error: "rclone에 gdrive 원격이 없습니다. 터미널에서 `rclone config`를 실행해 이름 gdrive · 타입 drive(Google Drive)로 만들고 브라우저에서 구글 계정에 로그인한 뒤 다시 배포하세요." };
+      }
+    }
 
     await fs.mkdir(monitorLogRoot, { recursive: true });
     const format = (await getFormat()) === "zip" ? "zip" : "7z";
     const stagingDir = isDrive ? await fs.mkdtemp(path.join(monitorLogRoot, "gdrive-")) : target.path;
     const archivePath = path.join(stagingDir, `Engine.${format}`);
-    const destination = isDrive ? path.join(target.path, `Engine-${current.timestamp.replace(/[^\w-]/g, "_")}.${format}`) : archivePath;
-    if (isDrive) {
-      try {
-        const targetStat = await fs.stat(target.path);
-        if (!targetStat.isDirectory()) throw new Error("폴더가 아닙니다.");
-      } catch (error) {
-        await fs.rmdir(stagingDir).catch(() => {});
-        return { ok: false, error: `Google Drive 동기화 폴더에 접근할 수 없습니다. Drive 앱과 로그인 상태를 확인하세요: ${error.message}` };
-      }
-    }
+    const destination = isDrive ? `gdrive:${folderId}/Engine-${current.timestamp.replace(/[^\w-]/g, "_")}.${format}` : archivePath;
     const partialPath = `${archivePath}.partial`;
     try {
       await fs.mkdir(stagingDir, { recursive: true });
@@ -137,6 +149,33 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
       spawnError = error;
       appendDeployLog(error.message);
     });
+
+    const cleanupStaging = () => fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    const finalize = async ({ ok, failure, code }) => {
+      const finished = new Date().toISOString();
+      await appendMonitorLog(`Deploy finished: ${destination} (${ok ? "ok" : `FAILED: ${failure || `code ${code}`}`})`);
+      try {
+        const current2 = await store.load();
+        current2.deployHistory = [
+          {
+            action: `${auto ? "Auto-deployed" : "Deployed"} ${activeDeploy?.artifactId || ""}`,
+            target: activeDeploy?.targetName || target.name || target.path,
+            targetId,
+            at: finished,
+            by: machineUser,
+            ok,
+            code,
+            error: failure,
+            destination,
+            delivery: isDrive ? "cloud-upload" : "filesystem"
+          },
+          ...(current2.deployHistory || [])
+        ].slice(0, 40);
+        await store.save();
+      } catch {}
+      activeDeploy = null;
+    };
+
     child.on("close", async (code) => {
       let ok = code === 0;
       let failure = spawnError?.message || null;
@@ -146,60 +185,54 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
         } catch (error) {
           ok = false;
           failure = error.message;
-          await appendMonitorLog(`Deploy PID ${child.pid}: Engine.7z 교체 실패 — ${error.message}`);
+          await appendMonitorLog(`Deploy PID ${child.pid}: Engine.${format} 교체 실패 — ${error.message}`);
         }
       } else {
         await fs.rm(partialPath, { force: true }).catch(() => {});
       }
-      if (ok && isDrive) {
-        activeDeploy.phase = "copying";
-        try {
-          for (const [source, outputPath] of [[archivePath, destination], [current.releaseNotesPath, path.join(target.path, path.basename(current.releaseNotesPath))]]) {
-            const copyPartial = `${outputPath}.partial`;
-            try {
-              await fs.copyFile(source, copyPartial);
-              await fs.rename(copyPartial, outputPath);
-            } finally {
-              await fs.rm(copyPartial, { force: true }).catch(() => {});
-            }
-          }
-        } catch (error) {
-          ok = false;
-          failure = error.message;
-          appendDeployLog(`\n${failure}\n`);
-        }
+      if (!isDrive) return finalize({ ok, failure, code });
+      if (!ok) {
+        await cleanupStaging();
+        return finalize({ ok, failure, code });
       }
-      if (isDrive) {
-        await fs.rm(partialPath, { force: true }).catch(() => {});
-        await fs.rm(archivePath, { force: true }).catch(() => {});
-        await fs.rmdir(stagingDir).catch(() => {});
-      }
-      const finished = new Date().toISOString();
-      await appendMonitorLog(`Deploy finished: ${destination} (${ok ? "ok" : `FAILED: ${failure || `7z code ${code}`}`})`);
+      activeDeploy.phase = "uploading";
       try {
-        const current2 = await store.load();
-        current2.deployHistory = [
-          {
-            action: `${auto ? "Auto-deployed" : "Deployed"} ${activeDeploy?.artifactId || ""}`,
-            target: activeDeploy?.targetName || target.path,
-            targetId,
-            at: finished,
-            by: machineUser,
-            ok,
-            code,
-            error: failure,
-            destination,
-            delivery: isDrive ? "desktop-sync" : "filesystem"
-          },
-          ...(current2.deployHistory || [])
-        ].slice(0, 40);
-        await store.save();
-      } catch {}
-      activeDeploy = null;
+        // rclone copy keeps source names — give the archive its timestamped cloud name first.
+        await fs.rename(archivePath, path.join(stagingDir, path.basename(destination)));
+        await fs.copyFile(current.releaseNotesPath, path.join(stagingDir, path.basename(current.releaseNotesPath)));
+      } catch (error) {
+        appendDeployLog(`\n${error.message}\n`);
+        await cleanupStaging();
+        return finalize({ ok: false, failure: error.message, code });
+      }
+      const uploadArgs = ["copy", stagingDir, "gdrive:", "--drive-root-folder-id", folderId, "--retries", "3", "--low-level-retries", "10", "--stats-one-line", "--stats", "10s", "--log-level", "INFO"];
+      const upload = spawnProcess(uploader, uploadArgs, { windowsHide: true });
+      activeDeploy.pid = upload.pid;
+      activeDeploy.progress = null;
+      const appendUploadLog = (data) => {
+        const text = data.toString();
+        const percent = /(\d+)%/.exec(text);
+        if (percent && activeDeploy) activeDeploy.progress = Number(percent[1]);
+        fs.appendFile(logPath, text, "utf8").catch(() => {});
+      };
+      upload.stdout?.on("data", appendUploadLog);
+      upload.stderr?.on("data", appendUploadLog);
+      let uploadError = null;
+      upload.on("error", (error) => {
+        if (error.code === "ENOENT") error.message = "rclone을 찾을 수 없습니다. winget install --id Rclone.Rclone --exact 명령으로 설치한 뒤 배포를 다시 실행하세요.";
+        uploadError = error;
+        appendUploadLog(error.message);
+      });
+      upload.on("close", async (uploadCode) => {
+        const uploadOk = uploadCode === 0 && !uploadError;
+        // The local archive must not linger after upload; a retry recompresses from the build output.
+        await cleanupStaging();
+        await finalize({ ok: uploadOk, failure: uploadError?.message || (uploadOk ? null : `rclone code ${uploadCode}`), code: uploadCode });
+      });
     });
 
     await appendMonitorLog(`Deploy started${auto ? " (auto)" : ""}: ${current.id} -> ${destination} (7z PID ${child.pid})`).catch(() => {});
-    return { ok: true, pid: child.pid, message: `${current.id} → ${destination} 압축 배포 시작 (7z PID ${child.pid})` };
+    return { ok: true, pid: child.pid, message: `${current.id} → ${destination} ${isDrive ? "압축·클라우드 업로드" : "압축 배포"} 시작 (7z PID ${child.pid})` };
   }
 
   // Polled from index.js — deploys each new successful build exactly once when auto-deploy is on.

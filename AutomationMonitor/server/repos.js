@@ -24,7 +24,7 @@ export function createRepoRegistry(filePath) {
     await fs.writeFile(filePath, JSON.stringify(data, null, 2) + "\n", "utf8");
   }
 
-  async function add(name, repoPath) {
+  async function add(name, repoPath, clone = null) {
     if (!repoPath || !repoPath.trim()) return { ok: false, error: "저장소 경로를 입력하세요." };
     const resolved = path.resolve(repoPath.trim());
     if (!fssync.existsSync(path.join(resolved, ".git"))) {
@@ -34,7 +34,7 @@ export function createRepoRegistry(filePath) {
     if (data.repos.some((r) => path.resolve(r.path) === resolved)) {
       return { ok: false, error: "이미 등록된 경로입니다." };
     }
-    const repo = { id: crypto.randomUUID(), name: (name || "").trim() || path.basename(resolved), path: resolved };
+    const repo = { id: crypto.randomUUID(), name: (name || "").trim() || path.basename(resolved), path: resolved, ...(clone ? { clone } : {}) };
     data.repos.push(repo);
     if (!data.activeId) data.activeId = repo.id;
     await save();

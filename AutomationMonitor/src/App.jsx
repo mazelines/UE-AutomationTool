@@ -36,21 +36,35 @@ const NAV = [
 
 // Repo registry lives server-side (AutomationMonitor/repos.json); this modal is the only
 // place that reads/writes it — add, activate, or drop a locally cloned UE repo.
-function RepoModal({ repos, activeId, isRunning, onClose, onActivate, onAdd, onRemove }) {
+function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onAdd, onRemove, onClone }) {
   const [name, setName] = useState("");
   const [pathValue, setPathValue] = useState("");
-  const [browsing, setBrowsing] = useState(false);
+  const [browsing, setBrowsing] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [clonePath, setClonePath] = useState("");
+  const [cloneUrl, setCloneUrl] = useState("https://github.com/EpicGames/UnrealEngine.git");
+  const [cloneBranch, setCloneBranch] = useState("ue6-main");
   const inputStyle = {
     border: "1px solid var(--border)", background: "var(--surface)",
     color: "var(--text)", borderRadius: 7, padding: "7px 9px", outline: "none"
   };
+  const cloneActive = clone?.active;
 
   async function submitAdd() {
     if (!pathValue.trim() || busy) return;
     setBusy(true);
     try {
       if (await onAdd(name, pathValue)) { setName(""); setPathValue(""); }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitClone() {
+    if (!clonePath.trim() || busy || cloneActive) return;
+    setBusy(true);
+    try {
+      await onClone({ name, path: clonePath, url: cloneUrl, branch: cloneBranch });
     } finally {
       setBusy(false);
     }
@@ -99,16 +113,53 @@ function RepoModal({ repos, activeId, isRunning, onClose, onActivate, onAdd, onR
               onKeyDown={(event) => { if (event.key === "Enter") submitAdd(); }}
               style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
             />
-            <button className="btn sm" onClick={() => setBrowsing(true)}>찾아보기</button>
+            <button className="btn sm" onClick={() => setBrowsing("add")}>찾아보기</button>
           </div>
           <button className="btn accent sm" disabled={busy || !pathValue.trim()} onClick={submitAdd}>저장소 추가</button>
+
+          <div style={{ borderTop: "1px solid var(--border)", marginTop: 6, paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600 }}>언리얼 엔진 직접 클론 · 단일 브랜치</div>
+            <div style={{ fontSize: 11, color: "var(--text-mute)" }}>클론 경로를 지정하면 서버가 직접 클론·등록·선택합니다. 클론한 저장소는 빌드 사이에 항상 원격 브랜치 위로 리베이스가 유지됩니다.</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                placeholder="클론 경로 · F:\UnrealEngine\ue6-main"
+                value={clonePath}
+                onChange={(event) => setClonePath(event.target.value)}
+                style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
+              />
+              <button className="btn sm" onClick={() => setBrowsing("clone")}>찾아보기</button>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                placeholder="https://github.com/EpicGames/UnrealEngine.git"
+                value={cloneUrl}
+                onChange={(event) => setCloneUrl(event.target.value)}
+                style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)", fontSize: 11.5 }}
+              />
+              <input
+                placeholder="ue6-main"
+                value={cloneBranch}
+                onChange={(event) => setCloneBranch(event.target.value)}
+                style={{ ...inputStyle, flex: "0 0 120px", fontFamily: "var(--font-mono)", fontSize: 11.5 }}
+              />
+            </div>
+            {cloneActive && (
+              <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
+                클론 중…{cloneActive.progress != null ? ` ${cloneActive.progress}%` : ""} · <span style={{ fontFamily: "var(--font-mono)" }}>{cloneActive.path}</span>
+              </div>
+            )}
+            {!cloneActive && clone?.last && !clone.last.ok && (
+              <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>클론 실패: {clone.last.error}</div>
+            )}
+            <button className="btn accent sm" disabled={busy || isRunning || Boolean(cloneActive) || !clonePath.trim()} onClick={submitClone}>{cloneActive ? "클론 진행 중…" : "클론 시작"}</button>
+          </div>
         </div>
       </div>
       {browsing && (
         <DirPicker
-          initial={pathValue}
-          onClose={() => setBrowsing(false)}
-          onPick={(picked) => { setPathValue(picked); setBrowsing(false); }}
+          initial={browsing === "clone" ? clonePath : pathValue}
+          onClose={() => setBrowsing(null)}
+          onPick={(picked) => { if (browsing === "clone") setClonePath(picked); else setPathValue(picked); setBrowsing(null); }}
         />
       )}
     </div>
@@ -190,6 +241,15 @@ export default function App() {
     }
   }
   const addRepo = (name, repoPath) => repoAction(() => api("/api/repos", { method: "POST", body: JSON.stringify({ name, path: repoPath }) }));
+  const cloneRepo = (payload) => runAction("Clone", () => api("/api/repos/clone", { method: "POST", body: JSON.stringify(payload) }), "info");
+
+  // A finished clone activates the new repo server-side — reload to reseed every repo-scoped hook.
+  const cloneWasActive = useRef(false);
+  useEffect(() => {
+    const activeNow = Boolean(status?.clone?.active);
+    if (cloneWasActive.current && !activeNow && status?.clone?.last?.ok) window.location.reload();
+    cloneWasActive.current = activeNow;
+  }, [status?.clone]);
   const activateRepoId = (id) => repoAction(() => api("/api/repos/active", { method: "POST", body: JSON.stringify({ id }) }));
   const removeRepoId = (id) => repoAction(() => api(`/api/repos/${encodeURIComponent(id)}`, { method: "DELETE" }));
 
@@ -355,10 +415,12 @@ export default function App() {
           repos={repos}
           activeId={activeRepoId}
           isRunning={isRunning}
+          clone={status?.clone}
           onClose={() => setRepoModalOpen(false)}
           onActivate={activateRepoId}
           onAdd={addRepo}
           onRemove={removeRepoId}
+          onClone={cloneRepo}
         />
       )}
 

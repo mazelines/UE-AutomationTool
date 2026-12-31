@@ -121,7 +121,7 @@ export default function DeployView({ flash }) {
         {active && (
           <div className="status-pill running">
             <span className="pill-dot" />
-            Deploying {active.artifactId} → {active.targetName}
+            {active.phase === "uploading" ? `Uploading${active.progress != null ? ` ${active.progress}%` : "…"}` : "Deploying"} {active.artifactId} → {active.targetName}
           </div>
         )}
       </div>
@@ -216,7 +216,7 @@ export default function DeployView({ flash }) {
                     </div>
                     <input
                       value={draft}
-                      placeholder={target.id === "gdrive" ? "G:\\내 드라이브\\PublicShare\\UnrealEngine6" : "\\\\nas\\share\\UE6 · F:\\UnrealEngine\\Deploy\\UE6"}
+                      placeholder={target.id === "gdrive" ? "https://drive.google.com/drive/folders/…" : "\\\\nas\\share\\UE6 · F:\\UnrealEngine\\Deploy\\UE6"}
                       autoFocus
                       onChange={(event) => setDraft(event.target.value)}
                       onKeyDown={(event) => { if (event.key === "Enter") commitEdit(target); if (event.key === "Escape") setEditingId(null); }}
@@ -224,10 +224,10 @@ export default function DeployView({ flash }) {
                     />
                     <div style={{ display: "flex", gap: 7, justifyContent: "flex-end" }}>
                       <button className="btn sm" onClick={() => setEditingId(null)}>취소</button>
-                      <button className="btn sm" onClick={() => setBrowsing(true)}>찾아보기</button>
+                      {target.id !== "gdrive" && <button className="btn sm" onClick={() => setBrowsing(true)}>찾아보기</button>}
                       <button className="btn accent sm" onClick={() => commitEdit(target)}>저장</button>
                     </div>
-                    {target.id === "gdrive" && <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 10 }}>Google Drive 데스크톱 앱의 동기화 폴더를 지정하세요. 배포 완료는 폴더 저장 완료이며, 클라우드 업로드 상태는 Drive 앱에서 확인하세요.</div>}
+                    {target.id === "gdrive" && <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 10 }}>업로드할 구글 드라이브 폴더의 링크를 붙여넣으세요. rclone이 클라우드에 직접 업로드하고 완료 후 로컬 압축 파일을 삭제합니다. 최초 1회 터미널에서 `rclone config`로 이름 gdrive · 타입 drive 원격을 만들고 브라우저에서 구글 계정에 로그인해야 합니다.</div>}
                   </div>
                 );
               }
@@ -246,7 +246,7 @@ export default function DeployView({ flash }) {
                       <div style={{ fontSize: 11, color: "var(--text-mute)" }}>{target.kind}</div>
                     </div>
                     {last ? (
-                      <span className={`tag-pill ${last.ok ? "success" : "warn"}`}>{last.ok ? target.id === "gdrive" ? "Saved" : "Synced" : "Failed"}</span>
+                      <span className={`tag-pill ${last.ok ? "success" : "warn"}`}>{last.ok ? target.id === "gdrive" ? "Uploaded" : "Synced" : "Failed"}</span>
                     ) : (
                       <span className="tag-pill mute">{target.real ? "Not synced" : "Stub"}</span>
                     )}

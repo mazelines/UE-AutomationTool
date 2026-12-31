@@ -140,7 +140,7 @@ function defaultChannels(hostname) {
 
 function defaultTargets() {
   return [
-    { id: "gdrive", badge: "GD", kind: "Google Drive · desktop sync folder", name: "Google Drive", path: "", real: true },
+    { id: "gdrive", badge: "GD", kind: "Google Drive · cloud upload (rclone)", name: "Google Drive", path: "", real: true },
     { id: "smb", badge: "SMB", kind: "SMB share · team-wide", name: "", path: "", real: true },
     { id: "p4", badge: "P4", kind: "Perforce depot · stub", name: "//depot/UE6/InstalledBuild", path: "", real: false }
   ];
@@ -203,7 +203,10 @@ export function createWorkspace({ filePath, iniPath, statePath, hostname }) {
       if (!cache.deploy.targets.some((target) => target.id === "gdrive")) {
         cache.deploy.targets.push(defaultTargets().find((target) => target.id === "gdrive"));
       }
-      cache.deploy.targets.find((target) => target.id === "gdrive").kind = "Google Drive · desktop sync folder";
+      const driveTarget = cache.deploy.targets.find((target) => target.id === "gdrive");
+      driveTarget.kind = "Google Drive · cloud upload (rclone)";
+      // Legacy desktop-sync paths (G:\내 드라이브\...) are not upload targets — ask for a folder link.
+      if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(driveTarget.path || "")) driveTarget.path = "";
       cacheMtime = stat.mtimeMs;
       return cache;
     }

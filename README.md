@@ -63,7 +63,7 @@ Unreal Engine 소스 저장소의 **nightly upstream sync**와 **installed-engin
 |------|------|
 | Overview | 파이프라인 상태, 7일 성공률, 디스크·출력 용량, 예약 시간 지정·작업 등록, Git/upstream 요약 |
 | Run & Pipeline | Run 옵션, 설치 빌드 설정 편집, 즉시 실행 |
-| Deploy | installed-engine 아티팩트 목록, SMB·Google Drive 동기화 폴더 배포, 자동 배포, 릴리스 노트, 배포 이력 |
+| Deploy | installed-engine 아티팩트 목록, SMB·Google Drive 클라우드 배포, 자동 배포, 릴리스 노트, 배포 이력 |
 | Logs | 빌드·모니터 로그 tail, 필터, 다운로드 |
 | AI Diagnostics | 파이프라인 실패 AI 진단 (Codex CLI·OpenAI 호환 API), 자동/수동 실행, 진행 상태·결과, Pi 역할별 대화·도구 실행 결과 |
 | Alerts | 인시던트 피드, 알림 채널 설정, 트리거 규칙 |
@@ -88,7 +88,7 @@ Clean/NoClean 실행, 출력 경로, upstream/deps/project files/DDC 등 sync �
 
 ### Deploy
 
-최신 `build_summary_*.txt`가 성공이고 출력 폴더가 존재하면 CURRENT 아티팩트로 표시합니다. SMB에는 `Engine.7z`(또는 `Engine.zip`), Google Drive 동기화 폴더에는 날짜·시간이 붙은 압축 파일과 릴리스 노트를 저장합니다. **빌드 성공 시 자동 배포**를 켜면 선택한 타깃에 새 빌드를 한 번씩 배포합니다. 모니터에서 실행한 빌드와 스케줄 작업 빌드 모두 해당하며 모니터 서버가 실행 중이어야 합니다.
+최신 `build_summary_*.txt`가 성공이고 출력 폴더가 존재하면 CURRENT 아티팩트로 표시합니다. SMB에는 `Engine.7z`(또는 `Engine.zip`), Google Drive 클라우드 폴더에는 날짜·시간이 붙은 압축 파일과 릴리스 노트를 rclone으로 직접 업로드합니다. **빌드 성공 시 자동 배포**를 켜면 선택한 타깃에 새 빌드를 한 번씩 배포합니다. 모니터에서 실행한 빌드와 스케줄 작업 빌드 모두 해당하며 모니터 서버가 실행 중이어야 합니다.
 
 ![Installed-Engine Artifacts](images/3.png)
 
@@ -102,11 +102,13 @@ Clean/NoClean 실행, 출력 경로, upstream/deps/project files/DDC 등 sync �
 
 ## Google Drive 배포 및 릴리스 노트
 
-### 동기화 폴더 설정
+### 클라우드 업로드 설정 (rclone)
 
-1. 모니터 서버를 실행하는 Windows 계정에서 Google Drive 데스크톱 앱을 실행하고 로그인합니다.
-2. 배포할 동기화 폴더를 만듭니다. 예: `G:\내 드라이브\PublicShare\UnrealEngine6`.
-3. **Deploy → Distribution Targets → Google Drive → 경로 지정**에서 폴더의 절대 경로를 입력하거나 찾아보기로 선택합니다.
+Google Drive 데스크톱 앱의 동기화 폴더를 거치지 않고, rclone이 구글 드라이브 클라우드에 직접 업로드합니다. 업로드가 완료되면 로컬 임시 압축 파일은 삭제됩니다.
+
+1. rclone은 서버 시작·배포 시 설치 경로를 확인하고 없으면 winget(`Rclone.Rclone`)으로 자동 설치합니다. 수동 설치는 `winget install --id Rclone.Rclone --exact`.
+2. 모니터 서버를 실행하는 Windows 계정에서 터미널로 `rclone config`를 실행해 원격을 만듭니다: 이름 **`gdrive`**, 타입 **`drive`(Google Drive)**, client_id/secret은 비워 두고, 브라우저에서 업로드에 사용할 구글 계정으로 로그인합니다. 로그인 정보(토큰)는 rclone 설정 파일이 관리하며 이 저장소에 복사하지 않습니다.
+3. **Deploy → Distribution Targets → Google Drive → 경로 지정**에서 업로드할 드라이브 폴더의 **링크**(`https://drive.google.com/drive/folders/…`)를 붙여넣습니다. 폴더 ID나 로컬 경로는 지원하지 않습니다.
 4. 자동 배포 타깃을 **Google Drive**로 선택하고 **빌드 성공 시 자동 배포**를 켭니다. 압축 형식은 `7z` 또는 `zip`을 선택할 수 있습니다.
 
 자동 배포는 1분 간격으로 확인하며, 켠 시점에 이미 존재하는 빌드는 다시 배포하지 않습니다. 기존 빌드는 Deploy 버튼으로 수동 배포할 수 있습니다. Google Drive 타깃은 해당 빌드의 릴리스 노트가 생성되어 있어야 배포할 수 있습니다.
@@ -124,9 +126,9 @@ Z.ai는 커밋 제목·본문, 순 변경 파일 통계와 코드 diff 표본을
 
 API 응답 대기는 최대 3분이며 응답 토큰 상한은 8,192입니다. Z.ai가 비활성화·미설정 상태이거나 호출에 실패하면 AI 요약 실패 사실을 명시한 Git 근거 Markdown을 남겨 성공한 빌드의 배포를 계속할 수 있게 합니다. 새 커밋·파일 변경이 없으면 AI 호출 없이 기록합니다. 파일은 `.partial` 작성 후 `.md`로 교체하므로 배포가 생성 중인 노트를 복사하지 않습니다. 기존 빌드의 `.txt` 노트도 배포 호환성을 유지하며 `.md`가 있으면 우선합니다. `releasseNote` 철자는 기존 요청 형식을 유지합니다.
 
-압축은 대상 UE 저장소의 `LocalBuilds/AutomationMonitor` 임시 폴더에서 수행한 후 동기화 폴더에 복사합니다. 두 위치에 압축 파일 크기만큼 여유 공간이 필요합니다. 완료된 파일을 동기화하는 실제 업로드는 Google Drive 데스크톱 앱이 담당하며, 화면의 **Saved**는 폴더 저장 완료를 뜻합니다. 클라우드 업로드 완료는 Drive 앱에서 확인하세요.
+압축은 대상 UE 저장소의 `LocalBuilds/AutomationMonitor` 임시 폴더에서 수행한 후 rclone이 해당 폴더를 드라이브 클라우드 폴더(`--drive-root-folder-id`)로 직접 업로드합니다. 임시 폴더에 압축 파일 크기만큼 여유 공간이 필요하며, 업로드 완료(또는 실패) 후 임시 폴더 전체가 삭제되어 로컬에 압축 파일이 남지 않습니다. 화면의 **Uploaded**는 클라우드 업로드 완료를 뜻하며, 업로드 중에는 진행률이 표시됩니다.
 
-압축·복사 실패는 배포 이력에 기록되고 수동 재배포할 수 있습니다. 압축 파일과 노트 중 하나만 저장된 뒤 실패하면 먼저 저장된 파일은 남을 수 있습니다. 성공 여부와 자세한 오류는 Deploy History 및 `deploy-*.log`에서 확인합니다.
+압축·업로드 실패는 배포 이력에 기록되고 수동 재배포할 수 있습니다. 재배포는 빌드 출력에서 다시 압축합니다. 성공 여부와 자세한 오류는 Deploy History 및 `deploy-*.log`에서 확인합니다.
 
 ## AI 진단
 
@@ -171,7 +173,7 @@ Pi API는 서버 PC의 로컬 요청만 허용합니다. 빌드·배포·Fetch �
 
 서버 시작 시 설치가 실패해도 서버는 계속 실행하며, 배포 시 다시 설치를 시도합니다. 배포 시 설치 실패는 오류로 반환하고 압축을 시작하지 않습니다. 수동 설치가 필요하면 관리자 터미널에서 `winget install --id 7zip.7zip --exact`를 실행하세요. 이후 Distribution Targets에서 Google Drive 배포를 다시 실행합니다. 자동 배포는 빌드당 한 번만 시도하므로 실패한 빌드는 수동 재시도가 필요합니다.
 
-배포할 때마다 7-Zip 설치 경로를 다시 확인하므로 서버 실행 중 설치해도 감지합니다. 이 수정 이전 버전의 서버가 실행 중이면 업데이트 후 서버를 한 번 재시작하세요. 동기화 폴더 복사 완료 후 실제 클라우드 업로드 상태는 Google Drive 데스크톱 앱에서 확인합니다.
+배포할 때마다 7-Zip 설치 경로를 다시 확인하므로 서버 실행 중 설치해도 감지합니다. 이 수정 이전 버전의 서버가 실행 중이면 업데이트 후 서버를 한 번 재시작하세요.
 
 ## 요구 사항
 
@@ -180,9 +182,10 @@ Pi API는 서버 PC의 로컬 요청만 허용합니다. 빌드·배포·Fetch �
 - Git, PowerShell 5.1+
 - Windows SDK Debugging Tools — 서버 시작 시 x64 도구를 확인하고, 없으면 winget으로 자동 설치합니다. 최초 설치에는 인터넷 연결과 Windows 관리자 권한이 필요할 수 있습니다.
 - [7-Zip](https://www.7-zip.org/) — 배포 압축용. 서버 시작·배포 시 설치 경로와 PATH를 확인하고, 없으면 winget으로 자동 설치합니다.
+- [rclone](https://rclone.org/) — Google Drive 클라우드 직접 업로드용. 서버 시작·배포 시 설치 경로를 확인하고, 없으면 winget으로 자동 설치합니다. 최초 1회 `rclone config`로 `gdrive` 원격 로그인이 필요합니다.
 - 모니터링 대상: 로컬에 클론된 Unreal Engine 저장소 (`.git` 포함) — 저장소 선택기에서 등록
 - (선택) AI 진단 프로바이더: 로컬 Codex CLI 로그인 세션(`codex login`), 또는 OpenAI 호환 API 키 — 없으면 AI 진단만 비활성
-- (선택) Google Drive 배포: 로그인한 Google Drive 데스크톱 앱과 접근 가능한 동기화 폴더
+- (선택) Google Drive 배포: rclone `gdrive` 원격의 구글 계정 로그인(브라우저 OAuth)과 업로드 대상 드라이브 폴더 링크
 - 빌드 로그: `<선택한 저장소>/LocalBuilds/AutomationLogs/`
 - 모니터 로그·상태·설정: `<선택한 저장소>/LocalBuilds/AutomationMonitor/`
 
@@ -253,6 +256,8 @@ $env:UE6_MONITOR_HOST = "0.0.0.0"   # 기본값
 AutomationMonitor는 `Automation/`(파이프라인 스크립트)와 함께 자신만의 디렉터리에 위치하며, 빌드 대상 UE 저장소와는 분리되어 있습니다. 대시보드 상단의 저장소 표시를 클릭하면 저장소 관리 모달이 열립니다.
 
 - **등록**: 로컬 경로(폴더 찾아보기 지원)를 입력해 UE 클론을 등록합니다. `.git`이 있어야 합니다. 처음 등록한 저장소가 자동으로 활성 저장소가 됩니다.
+- **직접 클론**: 같은 모달의 "언리얼 엔진 직접 클론"에서 클론 경로(찾아보기 지원)·URL(기본 `https://github.com/EpicGames/UnrealEngine.git`)·브랜치(기본 `ue6-main`)를 지정하면 서버가 `git clone --single-branch --no-tags`로 직접 클론한 뒤 등록·활성화합니다. 진행률이 모달에 표시되고, 실패하면 부분 클론 폴더를 정리합니다. Epic 저장소 클론에는 해당 계정의 GitHub 인증(Git Credential Manager 등)이 준비되어 있어야 합니다.
+- **리베이스 유지**: 직접 클론한 저장소는 빌드·배포·에이전트가 쉬는 동안 5분 간격으로 `origin/<브랜치>`를 fetch하고 로컬 브랜치를 그 위로 리베이스(`--rebase-merges`)합니다. 로컬 패치 커밋은 항상 최신 Epic 소스 위에 유지됩니다. tracked 변경이 있거나 미완료 Git 작업이 있으면 건너뛰고, 충돌 시에는 `rebase --abort`로 이전 상태를 보존한 뒤 모니터 로그에 남깁니다.
 - **전환**: 목록에서 다른 저장소를 선택하면 즉시 활성 저장소가 바뀝니다. 빌드가 실행 중일 때는 전환·삭제할 수 없습니다.
 - **저장 위치**: 등록된 저장소 목록·활성 선택은 `AutomationMonitor/repos.json`에 저장됩니다 (호스트별 경로라 git에 커밋되지 않음). 각 저장소의 빌드 설정·Run 옵션·배포 타깃·알림 임계값은 해당 저장소의 `LocalBuilds/AutomationMonitor/workspace.json`에 독립적으로 저장됩니다.
 - 저장소를 하나도 등록하지 않았다면 대시보드는 빈 상태 화면만 보여줍니다.
@@ -302,7 +307,7 @@ AutomationMonitor/
 |------|------|
 | `build` | 설치 빌드 설정. 초기 생성 시 `install_build_config.ini`에서 이관 |
 | `runOptions` | Run 탭 플래그·출력 디렉터리와 Overview의 예약 시각 |
-| `deploy.targets` | SMB(`smb`)·Google Drive 동기화 폴더(`gdrive`) 배포 타깃. P4는 스텁 |
+| `deploy.targets` | SMB(`smb`)·Google Drive 클라우드(`gdrive`, rclone) 배포 타깃. P4는 스텁 |
 | `deploy.auto` | 빌드 성공 시 자동 배포 on/off와 대상 타깃 (`{ enabled, targetId }`) |
 | `deploy.format` | 배포 압축 형식 — `7z`(기본) 또는 `zip` |
 | `alerts.channels` | Slack, Email, Windows Toast on/off |
@@ -343,12 +348,13 @@ AutomationMonitor/
 | POST | `/api/ai/models` | 프로바이더 모델 목록 조회 (`{ providerId, config? }`) |
 | POST | `/api/ai/diagnose` | 빌드 진단 실행 (`{ logName }`, 생략 시 최근 실패 run) |
 | GET | `/api/deploy` | 아티팩트·타깃·자동 배포 설정·압축 형식·이력 |
-| POST | `/api/deploy/start` | SMB 또는 Google Drive 동기화 폴더 배포 시작 (`{ targetId }`) |
+| POST | `/api/deploy/start` | SMB 또는 Google Drive 클라우드 배포 시작 (`{ targetId }`) |
 | POST | `/api/deploy/targets` | 타깃 이름·경로 저장 (타깃 객체 배열) |
 | POST | `/api/deploy/format` | 압축 형식 저장 (`{ format: "7z" \| "zip" }`) |
 | POST | `/api/deploy/auto` | 자동 배포 on/off (`{ enabled, targetId }`) |
 | GET | `/api/repos` | 등록된 저장소 목록·활성 선택 |
 | POST | `/api/repos` | 저장소 등록 (`{ name, path }`) |
+| POST | `/api/repos/clone` | UE 단일 브랜치 직접 클론·등록·활성화 (`{ path, url?, branch?, name? }`) |
 | DELETE | `/api/repos/:id` | 저장소 삭제 |
 | POST | `/api/repos/active` | 활성 저장소 전환 (`{ id }`) |
 
@@ -358,7 +364,7 @@ AutomationMonitor/
 - **Run (NoClean)**: 증분 빌드용 `-NoClean` 전달.
 - **Stop**: 모니터가 시작한 실행은 `taskkill /PID <pid> /T /F`로 PowerShell 하위 UAT·UBT까지 트리 종료하고, 스케줄 작업이 시작한 실행은 `Stop-ScheduledTask` 후 CIM으로 해당 PowerShell 트리를 찾아 종료합니다. Stop 시점 이전에 시작된 run은 즉시 "Cancelled by user (Stop Run)"로 표시됩니다.
 - **Add & Fetch Upstream**: Epic 원격 등록 후 지정 브랜치만 fetch (HTTP/1.1 강제).
-- **Deploy**: SMB는 `.partial` 파일 압축 완료 후 `Engine.<format>`으로 교체합니다. Google Drive는 로컬 압축 후 동기화 폴더에 날짜·시간별 압축 파일과 릴리스 노트를 복사하고, 앱이 클라우드 동기화를 수행합니다.
+- **Deploy**: SMB는 `.partial` 파일 압축 완료 후 `Engine.<format>`으로 교체합니다. Google Drive는 로컬 임시 폴더에서 압축 후 rclone으로 날짜·시간별 압축 파일과 릴리스 노트를 클라우드에 직접 업로드하고, 완료 후 임시 폴더를 삭제합니다.
 - **자동 배포**: 켠 시점의 CURRENT 아티팩트를 기준선으로 잡아 과거 빌드를 다시 배포하지 않습니다. 빌드당 한 번만 시도하며, 실패하면 재시도 없이 모니터 로그에 남깁니다.
 - **AI 진단**: 자동·수동 진단 결과와 진행 상태는 AI Diagnostics 및 Overview에 표시합니다. 모니터에서 실행한 파이프라인은 프로세스 종료 직후 진단 확인을 시작합니다.
 - **테마**: 사이드바 하단·상단의 라이트/다크 토글. `localStorage`에 저장.
@@ -410,7 +416,10 @@ AI Diagnostics에서 **빌드 실패 시 자동으로 AI 진단 실행**을 켜�
 
 ### Google Drive 배포가 실패하거나 업로드되지 않을 때
 
-Drive 앱의 로그인·실행 상태, 지정 폴더 존재 여부, 서버 계정에서의 경로 접근 및 디스크 여유 공간을 확인하세요. 릴리스 노트가 없다는 오류라면 해당 빌드의 `releasseNote_*.md`(기존 빌드는 `.txt`)가 생성됐는지 확인합니다. Saved인데 웹 Drive에 파일이 보이지 않으면 앱의 동기화 대기·오류 상태를 확인해야 합니다.
+- `rclone에 gdrive 원격이 없습니다` 오류: 서버 계정에서 `rclone config`로 이름 `gdrive`·타입 `drive` 원격을 만들고 브라우저에서 구글 계정에 로그인하세요. 로그인 만료 등 인증 오류는 `rclone config reconnect gdrive:`로 갱신합니다.
+- `구글 드라이브 폴더 링크를 입력하세요` 오류: 경로란에 폴더 링크(`https://drive.google.com/drive/folders/…`)를 붙여넣어야 합니다. 기존 버전의 로컬 동기화 폴더 경로는 자동으로 비워지므로 다시 입력하세요.
+- 업로드 실패: 해당 드라이브 폴더의 쓰기 권한, 계정 저장 용량, 디스크 임시 공간, 네트워크를 확인하세요. 자세한 오류는 `deploy-*.log`에 있습니다.
+- 릴리스 노트가 없다는 오류라면 해당 빌드의 `releasseNote_*.md`(기존 빌드는 `.txt`)가 생성됐는지 확인합니다.
 
 
 ### 빌드는 SUCCESS인데 출력물이 비정상적으로 작을 때 (Templates/FeaturePacks 누락)
@@ -444,7 +453,7 @@ node --test server/*.test.js
 npm.cmd run build
 ```
 
-테스트는 실제 Google Drive 업로드·Mazeline 에이전트 실행·SDK 및 7-Zip 설치를 실행하지 않고 작업 흐름·실패 처리·중복 실행 방지와 도구 설치 분기를 검증합니다.
+테스트는 실제 Google Drive 업로드·git 클론·Mazeline 에이전트 실행·SDK 및 7-Zip·rclone 설치를 실행하지 않고 작업 흐름·실패 처리·중복 실행 방지와 도구 설치 분기를 검증합니다.
 
 ## 라이선스
 

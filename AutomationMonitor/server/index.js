@@ -14,9 +14,11 @@ import { createStore } from "./store.js";
 import { createDeployManager } from "./deploy.js";
 import { createWorkspace, DEFAULT_RUN_OPTIONS, DEFAULT_BUILD_CONFIG, DEFAULT_AI_PROVIDERS, DEFAULT_AI_CONFIG } from "./workspace.js";
 import { createRepoRegistry } from "./repos.js";
+import { createCloneManager } from "./repo-clone.js";
 import { diagnoseRun } from "./ai/index.js";
 import { ensureDebuggingTools } from "./debugging-tools.js";
 import { ensureSevenZip } from "./seven-zip.js";
+import { ensureRclone } from "./rclone.js";
 import { requireAdministrator } from "./administrator.js";
 import { createUpstreamFetcher } from "./upstream-fetch.js";
 
@@ -382,6 +384,16 @@ const upstreamFetcher = createUpstreamFetcher({
 });
 setInterval(() => upstreamFetcher.check().catch((error) => console.error(error)), 60 * 1000);
 
+// Direct UE clones (single-branch ue6-main) stay rebased onto their remote between builds.
+const cloneManager = createCloneManager({
+  appRoot,
+  registry: repoRegistry,
+  activateRepo,
+  isBusy: async () => Boolean(activeRun || piManager.isActive() || releaseNotesManager.isActive() || deployManager?.getActive() || (await getTaskSummary()).state === "Running"),
+  log: appendMonitorLog
+});
+setInterval(() => cloneManager.syncClones().catch((error) => console.error(error)), 60 * 1000);
+
 // Point every repo-scoped path/store at the selected UE clone. monitor-state.json and
 // workspace.json now live under that clone's own LocalBuilds/AutomationMonitor/ — each
 // registered repo keeps its own build config, run options, deploy targets and alert state.
@@ -739,6 +751,7 @@ async function getStatus() {
     alerts,
     runOptions,
     repos: await repoRegistry.load(),
+    clone: { active: cloneManager.getActive(), last: cloneManager.getLast() },
     repoRoot,
     automationRoot,
     logRoot,
@@ -976,6 +989,10 @@ const server = http.createServer(async (req, res) => {
       await appendMonitorLog(`Repository registered: ${result.repo.name} (${result.repo.path})`);
       return sendJson(res, 200, { ok: true, ...result.data });
     }
+    if (url.pathname === "/api/repos/clone" && req.method === "POST") {
+      if (activeRun) return sendJson(res, 200, { ok: false, error: "빌드 실행 중에는 클론을 시작할 수 없습니다." });
+      return sendJson(res, 200, await cloneManager.startClone(await readBody(req)));
+    }
     const repoIdMatch = /^\/api\/repos\/([^/]+)$/.exec(url.pathname);
     if (repoIdMatch && req.method === "DELETE") {
       if (activeRun) return sendJson(res, 200, { ok: false, error: "빌드 실행 중에는 저장소를 삭제할 수 없습니다." });
@@ -1153,6 +1170,7 @@ const server = http.createServer(async (req, res) => {
 
 await ensureDebuggingTools();
 await ensureSevenZip().catch((error) => console.error(`[7-Zip] ${error.message} Server will continue; deployment will retry installation.`));
+await ensureRclone().catch((error) => console.error(`[rclone] ${error.message} Server will continue; deployment will retry installation.`));
 
 server.listen(port, host, () => {
   console.log(`UE6 automation monitor server listening on http://${host}:${port}`);
