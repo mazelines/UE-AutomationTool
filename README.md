@@ -193,9 +193,11 @@ Pi API는 서버 PC의 로컬 요청만 허용합니다. 빌드·배포·Fetch �
 
 ### 원클릭 실행 (권장)
 
-API 서버는 **Windows 관리자 권한으로만 실행**됩니다. `Start-Dev.cmd`·`Start-Prod.cmd`·`Start-Server.bat` 및 PowerShell 실행 파일은 일반 권한이면 UAC 승인을 요청하여 관리자 권한으로 다시 시작합니다. `Stop.cmd`도 관리자 권한을 요청하여 서버를 종료합니다. UAC를 취소하면 실행하지 않습니다. `Start-Server.bat`는 승격 시 UI 빌드 생략·브라우저 생략 옵션과 포트 번호를 유지합니다. `node server/index.js`·npm 명령으로 직접 실행할 때도 관리자 터미널이 필요하며, 일반 권한이면 서버가 오류 안내 후 종료합니다. 관리자 권한은 작업 스케줄러 등록과 필수 도구 설치에 사용됩니다.
+API 서버는 **기본적으로 비관리자 권한으로도 실행**됩니다. `Start-Dev.cmd`·`Start-Prod.cmd`·`Start-Server.bat` 및 PowerShell 실행 파일은 예약 작업 등록·도구 자동 설치까지 가능한 관리자 권한을 얻기 위해 UAC 승격을 요청하며, 일반 권한에서 `node server/index.js`·npm 명령으로 직접 실행하면 승격 없이 동작합니다(예약 작업 등록·winget 자동 설치만 제한). `Stop.cmd`도 관리자 권한을 요청하여 서버를 종료합니다. UAC를 취소하면 런처는 실행하지 않습니다. `Start-Server.bat`는 승격 시 UI 빌드 생략·브라우저 생략 옵션과 포트 번호를 유지합니다.
 
 상시 실행 작업을 등록하는 `Register-MonitorServerTask.ps1`도 관리자 PowerShell에서 실행해야 합니다. 등록되는 서버 작업은 `Highest` 권한으로 실행합니다. 이전에 등록한 서버 작업은 스크립트를 다시 실행하여 갱신하세요.
+
+**비관리자 실행(기본)**: 서버는 관리자 권한 없이도 시작됩니다. 클론 후 `npm install` → `npm run prod`(또는 `node server/index.js`)만으로 모니터링·빌드·배포를 사용할 수 있습니다. 비관리자 상태에서는 Windows 예약 작업 등록과 winget 자동 설치가 실패할 수 있으므로, 7-Zip·rclone·Debugging Tools는 미리 설치해 두거나 관리자 런처로 한 번 실행하세요. 서버는 시작 시 경고만 남기고 계속 실행합니다. 관리자 권한을 강제하려면 `UE6_MONITOR_REQUIRE_ADMIN=1`을 설정합니다.
 
 | 모드 | 실행 파일 | 접속 URL |
 |------|-----------|----------|
@@ -326,6 +328,7 @@ AutomationMonitor/
 |------|--------|------|
 | `UE6_MONITOR_PORT` | `4174` | API·운영 UI 포트 |
 | `UE6_MONITOR_HOST` | `0.0.0.0` | 바인드 주소 |
+| `UE6_MONITOR_REQUIRE_ADMIN` | (unset) | `1`이면 관리자 권한을 강제(미달 시 시작 차단). 기본은 비관리자 실행 허용 — 예약 작업 등록·winget 자동 설치만 관리자 필요 |
 
 ## API 개요
 

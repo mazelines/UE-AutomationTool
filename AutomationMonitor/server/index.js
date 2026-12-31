@@ -539,7 +539,16 @@ async function browseDirs(input) {
     }
   }
   // Normalize a bare drive letter ("D:") to its root ("D:\") before resolve.
-  const dir = path.resolve(/^[A-Za-z]:$/.test(input) ? `${input}\\` : input);
+  let dir = path.resolve(/^[A-Za-z]:$/.test(input) ? `${input}\\` : input);
+  // Clone targets often do not exist yet — fall back to the nearest existing ancestor
+  // instead of showing a misleading "access denied" for a plain ENOENT.
+  let probe = dir;
+  while (!fssync.existsSync(probe)) {
+    const up = path.dirname(probe);
+    if (up === probe) break;
+    probe = up;
+  }
+  dir = probe;
   try {
     const entries = (await fs.readdir(dir, { withFileTypes: true }))
       .filter((dirent) => dirent.isDirectory())
@@ -1085,6 +1094,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: result.ok, ...result, ...result.diagnosis, error: result.error });
     }
     if (url.pathname === "/api/deploy" && req.method === "GET") {
+      // Fresh clone with no registered repo — repo-scoped managers do not exist yet.
+      if (!repoRoot || !deployManager) {
+        return sendJson(res, 200, { artifacts: [], targets: [], auto: { enabled: false, targetId: "smb" }, format: "7z", history: [], active: null, releaseNotes: null });
+      }
       const [state, ws] = await Promise.all([stateStore.load(), workspace.load()]);
       return sendJson(res, 200, {
         artifacts: await deployManager.listArtifacts(),
