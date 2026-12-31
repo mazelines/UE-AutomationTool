@@ -51,6 +51,7 @@ export function createProvider(config) {
     async diagnose(prompt) {
       const body = {
         model: config.model,
+        enable_thinking: false,
         messages: [
           { role: "system", content: "You are an expert Unreal Engine build automation engineer." },
           { role: "user", content: prompt }
@@ -71,17 +72,14 @@ export function createProvider(config) {
         if (/ModelNotOpen|InvalidEndpointOrModel/i.test(result.error)) {
           return { ok: false, error: `모델 '${config.model}'을(를) 이 계정에서 사용할 수 없습니다. '목록 새로고침'으로 접근 가능한 모델을 선택하세요.` };
         }
-        // z.ai error code 1113 and friends: the account is out of credit, not misconfigured.
         if (/insufficient balance|no resource package|recharge/i.test(result.error)) {
           return { ok: false, error: "계정 잔액이 부족합니다. 해당 AI 서비스 콘솔에서 충전/리소스 패키지를 확인하세요. (HTTP 429, 잔액 부족)" };
         }
         return result;
       }
 
-      // GLM reasoning models sometimes answer with empty content and put the real text
-      // in reasoning_content — accept either.
       const message = result.data?.choices?.[0]?.message;
-      const text = message?.content || message?.reasoning_content;
+      const text = message?.content;
       if (!text) return { ok: false, error: "Model returned empty content" };
       return { ok: true, text };
     }

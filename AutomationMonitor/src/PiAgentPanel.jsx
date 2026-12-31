@@ -1,8 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 
-const names = { user: "나", zai: "Z.ai · CI/CD 담당", codex: "Codex · 개발 총괄", system: "실행 상태" };
+const names = { user: "나", qwen: "Qwen4-Max · CI/CD 담당", codex: "Codex · 개발 총괄", system: "실행 상태" };
 const states = { running: "진행 중", completed: "응답 완료", failed: "실패", cancelled: "중지됨", idle: "대기" };
+
+export async function startQwen(logName, flash) {
+  try {
+    const result = await api("/api/pi/qwen", { method: "POST", body: JSON.stringify({ logName }) });
+    if (!result.ok) throw new Error(result.error || "Qwen Code 실행 실패");
+    flash("success", "서버 PC에서 Qwen Code 대화형 창을 열었습니다.");
+  } catch (error) { flash("error", error.message); }
+}
 
 export default function PiAgentPanel({ status, flash }) {
   const [team, setTeam] = useState({ messages: [] });
@@ -46,7 +54,7 @@ export default function PiAgentPanel({ status, flash }) {
         <h2 style={{ fontSize: 16, margin: 0 }}>Mazeline 에이전트</h2>
         <span className="tag-pill">{team.active ? "진행 중" : states[team.status] || "대기"}</span>
       </div>
-      <p style={{ fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6 }}>Z.ai가 빌드·배포를 분석하고 Codex가 개발 총괄로 검토합니다.</p>
+      <p style={{ fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6 }}>Qwen4-Max는 별도 터미널에서 상담합니다. 아래 채팅과 수정 권한은 Codex 전용입니다.</p>
       {loadError && <div role="alert" style={{ color: "var(--danger)", fontSize: 12 }}>Mazeline 연결 실패: {loadError}</div>}
       <label className="field">
         <span>대상 실행</span>
@@ -55,6 +63,7 @@ export default function PiAgentPanel({ status, flash }) {
           {(status?.runs || []).slice(0, 20).map((run) => <option key={run.logName} value={run.logName}>{run.id} · {run.result}</option>)}
         </select>
       </label>
+      <button className="btn sm" disabled={busy || Boolean(loadError)} onClick={() => startQwen(logName, flash)}>Qwen Code 상담 열기 · 읽기 전용</button>
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, margin: "12px 0" }}>
         <input type="checkbox" checked={allowChanges} disabled={busy || Boolean(team.id)} onChange={(event) => setAllowChanges(event.target.checked)} />
         로컬 파일 수정·명령 실행 허용

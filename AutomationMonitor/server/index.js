@@ -1,3 +1,4 @@
+import { openQwen } from "./ai/qwen-terminal.js";
 import http from "node:http";
 import { createPiManager } from "./ai/pi.js";
 import { mergeProviderConfig } from "./ai/config.js";
@@ -770,6 +771,7 @@ async function getStatus() {
   } catch {}
   return {
     ai: { ...sanitizeAiConfig(ai), inProgress: [...autoDiagnoseInProgress] },
+    restartBusy: upstreamFetcher.isActive() || releaseNotesManager.isActive() || piManager.isActive(),
     alerts,
     runOptions,
     repos: await repoRegistry.load(),
@@ -980,6 +982,13 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/pi" && req.method === "GET") return sendJson(res, 200, piManager.getState());
       if (req.method === "POST") {
         if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { ok: false, error: "JSON 요청이 필요합니다." });
+        if (url.pathname === "/api/pi/qwen") {
+          if (!repoRoot) return sendJson(res, 400, { error: "저장소를 선택하세요." });
+          const { logName } = await readBody(req);
+          const run = logName ? lastPipelineStatus.runs.find(item => item.logName === logName) : lastPipelineStatus.runs[0];
+          if (logName && !run) return sendJson(res, 400, { error: "선택한 실행 기록을 찾을 수 없습니다." });
+          return sendJson(res, 200, await openQwen({ repoRoot, logRoot, run }));
+        }
         if (url.pathname === "/api/pi/message") return sendJson(res, 200, await piManager.send(await readBody(req)));
         if (url.pathname === "/api/pi/stop") return sendJson(res, 200, await piManager.stop());
         if (url.pathname === "/api/pi/reset") return sendJson(res, 200, await piManager.reset());

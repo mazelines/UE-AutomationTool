@@ -6,11 +6,6 @@ export const PROVIDER_META = {
     id: "codex",
     name: "Codex CLI",
     description: "Reuses the locally installed Codex CLI's ChatGPT OAuth session."
-  },
-  zai: {
-    id: "zai",
-    name: "Z.AI International",
-    description: "OpenAI-compatible Z.AI international endpoint (configure base URL and model)."
   }
 };
 

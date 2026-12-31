@@ -45,16 +45,6 @@ export const DEFAULT_AI_PROVIDERS = {
     // sandbox keeps log analysis side-effect free; --ephemeral avoids persisting a
     // session file for every monitor diagnosis.
     flags: ["--skip-git-repo-check", "--ephemeral", "--color", "never", "--sandbox", "read-only"]
-  },
-  zai: {
-    id: "zai",
-    name: "Z.AI International",
-    kind: "openai-compatible",
-    enabled: false,
-    apiKey: "",
-    baseUrl: "https://api.z.ai/api/coding/paas/v4",
-    model: "",
-    modelHint: "glm-4.7"
   }
 };
 

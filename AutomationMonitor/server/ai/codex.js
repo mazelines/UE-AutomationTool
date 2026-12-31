@@ -66,7 +66,7 @@ export function createProvider(config) {
   return {
     id: config.id,
     name: config.name,
-    async diagnose(prompt) {
+    async diagnose(prompt, timeout = 0) {
       const flags = Array.isArray(config.flags) ? config.flags : [];
       const modelArgs = typeof config.model === "string" && config.model.trim() ? ["--model", config.model.trim()] : [];
       // The prompt rides on stdin (`codex exec` reads it when no positional prompt is
@@ -81,6 +81,7 @@ export function createProvider(config) {
       return new Promise((resolve) => {
         const child = spawn(command, args, {
           windowsHide: true,
+          timeout,
           env: buildCleanEnv(),
           stdio: ["pipe", "pipe", "pipe"],
           // Run from the monitor repo root so Codex doesn't pick up the target UE repo as cwd.

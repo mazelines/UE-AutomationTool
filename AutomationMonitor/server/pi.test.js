@@ -7,13 +7,13 @@ function fixture({ busy = false, failingRole, hold = false } = {}) {
   const sessions = [];
   let finish;
   const manager = createPiManager({
-    getContext: async (logName) => ({ repoRoot: "/ue", logName: logName || "run.log", evidence: "build failed", config: { providers: { zai: { apiKey: "private-key" } } } }),
+    getContext: async (logName) => ({ repoRoot: "/ue", logName: logName || "run.log", evidence: "build failed", config: { providers: { qwen: { apiKey: "private-key" } } } }),
     isBusy: async () => busy,
     makeSession: async ({ role, allowChanges }) => {
       if (role === failingRole) throw new Error("credential missing private-key");
       const session = {
         messages: [], subscribe: () => () => {}, dispose() {},
-        async prompt(text) { calls.push({ role, text, allowChanges }); if (hold && role === "zai") await new Promise((resolve) => { finish = resolve; }); },
+        async prompt(text) { calls.push({ role, text, allowChanges }); if (hold && role === "codex") await new Promise((resolve) => { finish = resolve; }); },
         getLastAssistantText: () => `${role} evidence private-key`,
         async abort() { finish?.(); }
       };
@@ -29,12 +29,12 @@ async function settled(manager) {
   assert.equal(manager.isActive(), false);
 }
 
-test("Pi CI/CD report reaches development lead; credentials are redacted", async () => {
+test("Pi sends log evidence directly to Codex; credentials are redacted", async () => {
   const f = fixture();
   assert.equal((await f.manager.send({ message: "inspect failure" })).ok, true);
   await settled(f.manager);
-  assert.deepEqual(f.calls.map((c) => c.role), ["zai", "codex"]);
-  assert.match(f.calls[1].text, /zai evidence/);
+  assert.deepEqual(f.calls.map((c) => c.role), ["codex"]);
+  assert.match(f.calls[0].text, /build failed/);
   assert.equal(f.calls[0].allowChanges, false);
   const state = f.manager.getState();
   assert.equal(state.status, "completed");
@@ -50,7 +50,7 @@ test("busy pipeline and invalid requests never start agents", async () => {
   assert.equal((await f.manager.send({ message: "" })).ok, false);
 });
 
-test("both credentials are checked before any model can execute tools", async () => {
+test("Codex credentials are checked before any model can execute tools", async () => {
   const f = fixture({ failingRole: "codex" });
   const result = await f.manager.send({ message: "inspect" });
   assert.equal(result.ok, false);
@@ -58,7 +58,7 @@ test("both credentials are checked before any model can execute tools", async ()
   assert.equal(f.calls.length, 0);
 });
 
-test("stopping team work prevents lead handoff and reset while running", async () => {
+test("stopping team work prevents reset while running", async () => {
   const f = fixture({ hold: true });
   await f.manager.send({ message: "inspect" });
   assert.equal((await f.manager.send({ message: "again" })).ok, false);

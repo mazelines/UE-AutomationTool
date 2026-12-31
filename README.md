@@ -5,7 +5,7 @@
 Deploy의 CURRENT 아티팩트에 릴리스노트가 없으면 **릴리스노트 생성** 버튼이 표시됩니다.
 생성 상태와 오류를 화면에서 확인할 수 있으며, 완료 후 Google Drive Deploy 버튼이 활성화됩니다.
 생성 중인 `.partial` 파일은 배포에 사용하지 않습니다. 자동 배포가 켜져 있으면 기존 자동 배포 주기에 따라 처리됩니다.
-Z.ai를 사용할 수 없으면 AI 요약 실패를 명시한 Git 근거 노트를 저장합니다.
+Codex CLI를 사용할 수 없으면 AI 요약 실패를 명시한 Git 근거 노트를 저장합니다.
 
 새 빌드는 비교 커밋을 `LocalBuilds/AutomationLogs/release-context_<timestamp>.json`에 기록합니다.
 과거 빌드는 빌드 시점의 로컬 Git reflog로 커밋을 복구하며, 이전 성공 빌드 기준이 없으면
@@ -65,7 +65,7 @@ Unreal Engine 소스 저장소의 **nightly upstream sync**와 **installed-engin
 | Run & Pipeline | Run 옵션, 설치 빌드 설정 편집, 즉시 실행 |
 | Deploy | installed-engine 아티팩트 목록, SMB·Google Drive 클라우드 배포, 자동 배포, 릴리스 노트, 배포 이력 |
 | Logs | 빌드·모니터 로그 tail, 필터, 다운로드 |
-| AI Diagnostics | 파이프라인 실패 AI 진단 (Codex CLI·OpenAI 호환 API), 자동/수동 실행, 진행 상태·결과, Pi 역할별 대화·도구 실행 결과 |
+| AI Diagnostics | 파이프라인 실패 AI 진단 (Codex CLI·Qwen Code), 자동/수동 실행, 진행 상태·결과, Pi Codex 대화·도구 실행 결과 |
 | Alerts | 인시던트 피드, 알림 채널 설정, 트리거 규칙 |
 
 ## 스크린샷
@@ -118,13 +118,13 @@ Google Drive 데스크톱 앱의 동기화 폴더를 거치지 않고, rclone이
 | 파일 | 내용 |
 |------|------|
 | `Engine-yyyyMMdd-HHmmss.7z` 또는 `.zip` | 설치 빌드 압축 파일 |
-| `releasseNote_yyyyMMdd-HHmmss.md` | Z.ai가 머지 내용을 기능별로 정리한 Markdown 릴리스 노트 |
+| `releasseNote_yyyyMMdd-HHmmss.md` | Codex CLI가 머지 내용을 기능별로 정리한 Markdown 릴리스 노트 |
 
-릴리스 노트는 업스트림 머지 직전 HEAD와 빌드 HEAD를 비교하여 성공한 빌드의 로그 폴더(`Paths.LogDirectory`, 기본 `LocalBuilds/Logs`)에 UTF-8 Markdown으로 저장합니다. AI Diagnostics에 저장된 Z.ai의 활성화 여부·base URL·모델·API 키를 사용하므로 별도 인증 설정이 필요하지 않습니다. 빌드 스크립트가 Node 생성기를 직접 실행하므로 예약 빌드에서도 동작하며 모니터 서버 실행 여부와 무관합니다.
+릴리스 노트는 업스트림 머지 직전 HEAD와 빌드 HEAD를 비교하여 성공한 빌드의 로그 폴더(`Paths.LogDirectory`, 기본 `LocalBuilds/Logs`)에 UTF-8 Markdown으로 저장합니다. 서버 계정의 Codex CLI 로그인과 AI 설정의 CLI 경로 및 모델을 사용합니다. 빌드 스크립트가 Node 생성기를 직접 실행하므로 예약 빌드에서도 동작하며 모니터 서버 실행 여부와 무관합니다.
 
-Z.ai는 커밋 제목·본문, 순 변경 파일 통계와 코드 diff 표본을 근거로 **주요 변경·기능 및 개선·버그 수정·호환성 및 확인 사항**을 정리합니다. 관련 커밋 해시를 근거로 붙이며, 근거 없는 항목과 검증되지 않은 성능·호환성 주장은 작성하지 않도록 지시합니다. 입력은 최대 500개 커밋/50,000자, 통계 10,000자와 30개 텍스트 파일의 diff 30,000자 표본으로 제한하며 분석 한계를 명시하도록 합니다. 해당 변경 데이터는 설정된 Z.ai 서비스에 전송됩니다. API 키는 노트나 명령 인자에 넣지 않습니다.
+Codex CLI는 커밋 제목·본문, 순 변경 파일 통계와 코드 diff 표본을 근거로 **주요 변경·기능 및 개선·버그 수정·호환성 및 확인 사항**을 정리합니다. 관련 커밋 해시를 근거로 붙이며, 근거 없는 항목과 검증되지 않은 성능·호환성 주장은 작성하지 않도록 지시합니다. 입력은 최대 500개 커밋/50,000자, 통계 10,000자와 30개 텍스트 파일의 diff 30,000자 표본으로 제한하며 분석 한계를 명시하도록 합니다. 해당 변경 데이터는 설정된 Codex CLI 서비스에 전송됩니다. API 키는 노트나 명령 인자에 넣지 않습니다.
 
-API 응답 대기는 최대 3분이며 응답 토큰 상한은 8,192입니다. Z.ai가 비활성화·미설정 상태이거나 호출에 실패하면 AI 요약 실패 사실을 명시한 Git 근거 Markdown을 남겨 성공한 빌드의 배포를 계속할 수 있게 합니다. 새 커밋·파일 변경이 없으면 AI 호출 없이 기록합니다. 파일은 `.partial` 작성 후 `.md`로 교체하므로 배포가 생성 중인 노트를 복사하지 않습니다. 기존 빌드의 `.txt` 노트도 배포 호환성을 유지하며 `.md`가 있으면 우선합니다. `releasseNote` 철자는 기존 요청 형식을 유지합니다.
+Codex CLI 호출은 최대 3분간 대기합니다. 호출에 실패하면 AI 요약 실패 사실을 명시한 Git 근거 Markdown을 남겨 성공한 빌드의 배포를 계속할 수 있게 합니다. 새 커밋·파일 변경이 없으면 AI 호출 없이 기록합니다. 파일은 `.partial` 작성 후 `.md`로 교체하므로 배포가 생성 중인 노트를 복사하지 않습니다. 기존 빌드의 `.txt` 노트도 배포 호환성을 유지하며 `.md`가 있으면 우선합니다. `releasseNote` 철자는 기존 요청 형식을 유지합니다.
 
 압축은 대상 UE 저장소의 `LocalBuilds/AutomationMonitor` 임시 폴더에서 수행한 후 rclone이 해당 폴더를 드라이브 클라우드 폴더(`--drive-root-folder-id`)로 직접 업로드합니다. 임시 폴더에 압축 파일 크기만큼 여유 공간이 필요하며, 업로드 완료(또는 실패) 후 임시 폴더 전체가 삭제되어 로컬에 압축 파일이 남지 않습니다. 화면의 **Uploaded**는 클라우드 업로드 완료를 뜻하며, 업로드 중에는 진행률이 표시됩니다.
 
@@ -136,24 +136,24 @@ API 응답 대기는 최대 3분이며 응답 토큰 상한은 8,192입니다. Z
 
 - **프로바이더**
   - **Codex CLI** (기본): 로컬에 설치된 `codex` CLI의 ChatGPT OAuth 세션(`codex login`)을 재사용하므로 API 키가 필요 없습니다. `--sandbox read-only`로 비대화형 실행하며, CLI 경로와 모델을 지정할 수 있습니다.
-  - **Z.AI International**: OpenAI 호환 API. API 키와 base URL이 필요하며 연결 테스트 후 모델 목록을 불러올 수 있습니다.
-- **Primary/Secondary**: primary가 실패하면 secondary, 그 다음 활성화된 프로바이더 순으로 폴백합니다.
+  - **Qwen Code**에서 서버 계정의 International Token Plan을 설정하세요. 모니터는 구독 키를 받지 않습니다. Windows용 Qwen Code 설치 경로는 %LOCALAPPDATA%\qwen-code\qwen-code입니다.
+- **수동 진단**은 서버 PC의 로컬 화면에서 최근 실패 로그를 Qwen Code 대화형 창으로 엽니다. Qwen4-Max가 plan 모드로 시작합니다. 결과는 터미널에서 확인하세요.
 - **자동 진단**: `autoDiagnose`를 켜면 빌드 실패를 감지할 때마다 자동으로 진단합니다 (기본 off). 수동 실행은 어느 때나 가능하며 기본 대상은 최근 실패 run입니다.
 - **토큰 예산**: `maxTokens`(기본 120,000)에 맞춰 긴 로그는 앞부분(맥락)과 뒷부분(에러)을 남기고 중간을 잘라 보냅니다.
-- **API 키 보호**: 저장된 키는 조회 시 `[REDACTED]`로 마스킹되며, 재저장해도 기존 키가 유지됩니다. 진단 결과는 `workspace.json`의 `ai.diagnostics`에 run 로그 이름별로 저장됩니다.
+- 자동 진단 결과는 workspace.json의 ai.diagnostics에 저장됩니다.
 
 ### Mazeline 에이전트
 
 AI Diagnostics 오른쪽의 Mazeline 패널에서 빌드 로그를 두 역할의 에이전트와 함께 검토합니다. `@earendil-works/pi-coding-agent` SDK가 프로젝트에 포함되므로 전역 Pi CLI 설치는 필요하지 않습니다.
 
-- **Z.ai · CI/CD 담당**: 선택한 실행의 로그·진단 결과와 파이프라인을 분석합니다.
-- **Codex · 개발 총괄**: Z.ai의 보고를 받아 수정 방향과 실제 검증 결과를 검토합니다.
+- **Qwen Code 상담 열기**를 누르면 선택한 실행의 로그 경로가 별도 대화형 터미널로 전달됩니다. 창을 닫으면 세션이 끝납니다.
+- **Codex 상담**은 모니터의 Pi 채팅에서 진행합니다. Qwen과 대화 내용은 공유되지 않습니다.
 
-AI 설정의 Z.ai 활성화 상태·API 키·모델·Base URL을 사용합니다. Codex는 서버 계정의 `CODEX_HOME/auth.json` 또는 `~/.codex/auth.json`에서 유효한 ChatGPT 로그인 토큰을 읽습니다. 토큰을 별도로 저장하거나 갱신하지 않으며 만료되면 `codex login` 후 새 대화를 시작하세요. Codex 모델은 AI 설정을 사용하고, 비어 있으면 `gpt-6.1-sol`을 사용합니다.
+Codex는 서버 계정의 `CODEX_HOME/auth.json` 또는 `~/.codex/auth.json`에서 유효한 ChatGPT 로그인 토큰을 읽습니다. 토큰을 별도로 저장하거나 갱신하지 않으며 만료되면 `codex login` 후 새 대화를 시작하세요. Codex 모델은 AI 설정을 사용하고, 비어 있으면 `gpt-6.1-sol`을 사용합니다.
 
 사용 순서:
 
-1. AI Diagnostics의 설정에서 Z.ai를 활성화하고 API 키·Base URL·모델을 저장합니다. 서버 계정의 Codex 로그인도 준비합니다.
+1. 서버 계정의 Qwen Code와 Codex CLI 로그인을 준비합니다.
 2. 오른쪽 Mazeline 패널에서 대상 실행을 선택합니다. **최근 실행**은 가장 최근 실행을 사용합니다.
 3. 분석만 필요하면 기본 모드를 사용하고, 실제 수정이 필요하면 **로컬 파일 수정·명령 실행 허용**을 켭니다.
 4. 요청을 입력하고 **보내기**를 누릅니다. 역할별 응답과 도구 실행 결과를 확인합니다.
@@ -161,7 +161,7 @@ AI 설정의 Z.ai 활성화 상태·API 키·모델·Base URL을 사용합니다
 
 응답 영역은 기본적으로 화면 높이의 약 65%이며 오른쪽 아래 모서리를 드래그해 세로 크기를 조절할 수 있습니다. 좁은 화면에서는 Mazeline 패널이 진단 설정 아래로 이동합니다.
 
-대상 실행을 선택하고 메시지를 보내면 Z.ai 분석 후 Codex 검토가 순서대로 진행됩니다. 기본 도구는 `read`, `grep`, `find`, `ls`입니다. **로컬 파일 수정·명령 실행 허용**을 켜고 시작한 대화에서는 `edit`, `write`, PowerShell 도구도 활성화됩니다. 커밋·푸시·배포·전체 빌드·자격 증명 변경을 하지 않도록 에이전트에 지시합니다. 명령 도구 자체는 운영체제 샌드박스가 아니므로 실행 결과를 검토하세요.
+Pi 채팅의 기본 도구는 `read`, `grep`, `find`, `ls`입니다. **로컬 파일 수정·명령 실행 허용**을 켜고 시작한 대화에서는 `edit`, `write`, PowerShell 도구도 활성화됩니다. 커밋·푸시·배포·전체 빌드·자격 증명 변경을 하지 않도록 에이전트에 지시합니다. 명령 도구 자체는 운영체제 샌드박스가 아니므로 실행 결과를 검토하세요.
 
 대화와 도구 결과를 확인하고 **중지**로 작업을 취소할 수 있습니다. 대상 또는 수정 권한을 바꾸려면 **새 대화**를 시작하세요. 대화는 서버 메모리에 유지되며 서버 재시작 시 초기화됩니다. 요청당 최대 실행 시간은 20분이며, 응답 완료는 전체 빌드 성공을 뜻하지 않습니다.
 
@@ -184,7 +184,7 @@ Pi API는 서버 PC의 로컬 요청만 허용합니다. 빌드·배포·Fetch �
 - [7-Zip](https://www.7-zip.org/) — 배포 압축용. 서버 시작·배포 시 설치 경로와 PATH를 확인하고, 없으면 winget으로 자동 설치합니다.
 - [rclone](https://rclone.org/) — Google Drive 클라우드 직접 업로드용. 서버 시작·배포 시 설치 경로를 확인하고, 없으면 winget으로 자동 설치합니다. 최초 1회 `rclone config`로 `gdrive` 원격 로그인이 필요합니다.
 - 모니터링 대상: 로컬에 클론된 Unreal Engine 저장소 (`.git` 포함) — 저장소 선택기에서 등록
-- (선택) AI 진단 프로바이더: 로컬 Codex CLI 로그인 세션(`codex login`), 또는 OpenAI 호환 API 키 — 없으면 AI 진단만 비활성
+- (선택) 자동화용 Codex CLI와 대화형 상담용 Qwen Code
 - (선택) Google Drive 배포: rclone `gdrive` 원격의 구글 계정 로그인(브라우저 OAuth)과 업로드 대상 드라이브 폴더 링크
 - 빌드 로그: `<선택한 저장소>/LocalBuilds/AutomationLogs/`
 - 모니터 로그·상태·설정: `<선택한 저장소>/LocalBuilds/AutomationMonitor/`
@@ -203,6 +203,7 @@ API 서버는 **기본적으로 비관리자 권한으로도 실행**됩니다. 
 |------|-----------|----------|
 | 개발 | `Start-Dev.cmd` 또는 `start-dev.ps1` | http://127.0.0.1:5173 |
 | 운영 | `Start-Prod.cmd` 또는 `start-prod.ps1` | http://127.0.0.1:4174 |
+| 운영 서버 재시작 | `Restart-Server.cmd` | 작업 상태 확인 후 UI를 빌드하고 서버를 교체합니다. 새 PID와 상태 API 응답을 확인합니다. |
 | 운영 (배치) | `Start-Server.bat` | http://127.0.0.1:4174 |
 | 종료 | `Stop.cmd` 또는 `stop.ps1` | — |
 
@@ -318,11 +319,11 @@ AutomationMonitor/
 | `deploy.format` | 배포 압축 형식 — `7z`(기본) 또는 `zip` |
 | `alerts.channels` | Slack, Email, Windows Toast on/off |
 | `alerts.thresholds` | 디스크 %, upstream 커밋 수, 빌드 시간(h) |
-| `ai` | AI 진단 — 프로바이더 설정(Codex CLI·OpenAI 호환), primary/secondary, `autoDiagnose`, `maxTokens`, run별 진단 결과(`diagnostics`) |
+| `ai` | AI 진단 — 프로바이더 설정(Codex CLI), primary/secondary, `autoDiagnose`, `maxTokens`, run별 진단 결과(`diagnostics`) |
 
 ### 로컬 설정과 인증정보
 
-실제 API 키는 대상 UE 저장소의 `LocalBuilds/AutomationMonitor/workspace.json`에 로컬로 저장됩니다. 브라우저 조회 시 마스킹되지만 파일 자체는 암호화되지 않으므로 접근 권한을 관리해야 합니다. Codex·Google Drive 로그인 정보는 각 앱이 관리하며 저장소에 복사할 필요가 없습니다.
+Qwen Code와 Codex 로그인은 각 CLI에서 관리합니다.
 
 이 도구 저장소는 `.env`, 인증 파일(`.pem`·`.p12`·`.pfx`, `credentials.json`, `client_secret*.json`, `service-account*.json`), `rclone.conf`, `LocalBuilds/`, `repos.json`, 실행 로그 등을 Git에서 제외합니다. 대상 UE 저장소에도 `LocalBuilds/` 제외 규칙이 적용되는지 확인하세요. 이 도구의 `.gitignore`는 별도 UE 저장소까지 적용되지 않습니다.
 
@@ -348,7 +349,8 @@ AutomationMonitor/
 | GET | `/api/logs/:name` | 로그 tail |
 | GET/POST | `/api/ai/config` | AI 프로바이더·자동 진단 설정 (조회 시 API 키는 `[REDACTED]` 마스킹) |
 | GET | `/api/pi` | Pi 대화·도구 결과·진행 상태 (서버 PC의 로컬 요청만 허용) |
-| POST | `/api/pi/message` | 역할별 에이전트에 요청 (`{ message, logName?, allowChanges? }`) |
+| POST | `/api/pi/qwen` | 로컬 대화형 Qwen Code 창 열기 (`{ logName? }`) |
+| POST | `/api/pi/message` | Codex에 요청 (`{ message, logName?, allowChanges? }`) |
 | POST | `/api/pi/stop` | Pi 실행 중지 |
 | POST | `/api/pi/reset` | 새 대화 |
 | POST | `/api/ai/test` | 프로바이더 연결 테스트 (`{ providerId, config? }`) |
@@ -423,7 +425,7 @@ Smart App Control에는 개별 앱만 허용하는 예외 기능이 없습니다
 
 - Mazeline 패널에 연결 실패가 표시되면 최신 서버가 실행 중인지 확인합니다. 프론트엔드 변경은 개발 서버에 바로 반영되지만 새 API는 `Start-Dev.cmd` 또는 `Start-Prod.cmd`로 서버를 재시작해야 적용됩니다. 런처는 일반 실행에서도 UAC 승인을 요청합니다.
 - 서버 PC에서 `http://127.0.0.1:5173` 또는 `http://127.0.0.1:4174`로 접속합니다. Pi API는 다른 PC의 요청을 허용하지 않습니다.
-- Codex 로그인 오류는 서버 계정에서 `codex login` 후 **새 대화**로 재시도합니다. Z.ai 오류는 저장된 활성화 상태·API 키·Base URL·모델을 확인합니다.
+- Codex 로그인 오류는 서버 계정에서 `codex login` 후 **새 대화**로 재시도합니다. Qwen 오류는 서버 계정의 Qwen Code 로그인과 모델 설정을 확인합니다.
 - 빌드·배포·Fetch가 진행 중이면 종료 후 실행합니다. 대상이나 수정 허용 설정을 변경하려면 **새 대화**를 시작합니다.
 
 ### Fetch에서 실패했는데 AI 진단 결과가 보이지 않을 때
