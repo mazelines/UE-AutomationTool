@@ -15,11 +15,15 @@ export const DEFAULT_CLONE_BRANCH = "ue6-main";
 export function createCloneManager({ appRoot, registry, activateRepo, isBusy, log,
   intervalMs = 5 * 60 * 1000, now = Date.now,
   spawnProcess = spawn,
+  gitHelperArgs = [],
+  killTree = (pid) => execute("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }),
   runGit = (args, cwd) => execute("git", args, { cwd, windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" } })
 }) {
   let active = null;
   let last = null;
+  let activeChild = null;
+  let cancelled = false;
   const attempts = new Map();
   const git = async (args, cwd) => (await runGit(args, cwd)).stdout.trim();
 
@@ -50,10 +54,12 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
     }
 
     const logPath = path.join(appRoot, `clone-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
-    const args = ["-c", "http.version=HTTP/1.1", "clone", "--single-branch", "--branch", cloneBranch, "--no-tags", "--progress", cloneUrl, resolved];
+    const args = [...gitHelperArgs, "-c", "http.version=HTTP/1.1", "clone", "--single-branch", "--branch", cloneBranch, "--no-tags", "--progress", cloneUrl, resolved];
     const child = spawnProcess("git", args, { windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" } });
     const startedAt = new Date().toISOString();
-    active = { phase: "cloning", pid: child.pid, path: resolved, url: cloneUrl, branch: cloneBranch, startedAt, logPath, progress: null };
+    activeChild = child;
+    cancelled = false;
+    active = { phase: "cloning", pid: child.pid, path: resolved, url: cloneUrl, branch: cloneBranch, startedAt, logPath, progress: null, preExisted };
     const appendLog = (data) => {
       const text = data.toString();
       const percent = /(\d+)%/.exec(text);
@@ -69,6 +75,8 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
       appendLog(error.message);
     });
     child.on("close", async (code) => {
+      activeChild = null;
+      if (cancelled) return;
       const ok = code === 0 && !spawnError;
       const failure = spawnError?.message || (ok ? null : `git clone code ${code}`);
       if (ok) {
@@ -93,6 +101,19 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
     return { ok: true, pid: child.pid, message: `클론 시작: ${cloneUrl} [${cloneBranch}] → ${resolved}` };
   }
 
+  async function cancelClone() {
+    if (!active) return { ok: false, error: "진행 중인 클론이 없습니다." };
+    const target = active;
+    cancelled = true;
+    try { await killTree(target.pid); } catch {}
+    if (!target.preExisted) await fs.rm(target.path, { recursive: true, force: true }).catch(() => {});
+    await log(`Repository clone cancelled: ${target.path}`);
+    last = { ok: false, error: "클론이 취소되었습니다.", path: target.path, at: new Date().toISOString() };
+    active = null;
+    activeChild = null;
+    return { ok: true };
+  }
+
   async function syncRepo(repo) {
     const branch = repo.clone.branch;
     const cwd = repo.path;
@@ -112,7 +133,7 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
         return;
       }
     }
-    await git(["-c", "http.version=HTTP/1.1", "fetch", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], cwd);
+    await git([...gitHelperArgs, "-c", "http.version=HTTP/1.1", "fetch", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], cwd);
     const local = await git(["rev-parse", "HEAD"], cwd);
     const remote = await git(["rev-parse", `refs/remotes/origin/${branch}`], cwd);
     if (local === remote) return;
@@ -140,5 +161,5 @@ export function createCloneManager({ appRoot, registry, activateRepo, isBusy, lo
     }
   }
 
-  return { startClone, syncClones, getActive: () => active, getLast: () => last };
+  return { startClone, cancelClone, syncClones, getActive: () => active, getLast: () => last };
 }

@@ -258,7 +258,8 @@ $env:UE6_MONITOR_HOST = "0.0.0.0"   # 기본값
 AutomationMonitor는 `Automation/`(파이프라인 스크립트)와 함께 자신만의 디렉터리에 위치하며, 빌드 대상 UE 저장소와는 분리되어 있습니다. 대시보드 상단의 저장소 표시를 클릭하면 저장소 관리 모달이 열립니다.
 
 - **등록**: 로컬 경로(폴더 찾아보기 지원)를 입력해 UE 클론을 등록합니다. `.git`이 있어야 합니다. 처음 등록한 저장소가 자동으로 활성 저장소가 됩니다.
-- **직접 클론**: 같은 모달의 "언리얼 엔진 직접 클론"에서 클론 경로(찾아보기 지원)·URL(기본 `https://github.com/EpicGames/UnrealEngine.git`)·브랜치(기본 `ue6-main`)를 지정하면 서버가 `git clone --single-branch --no-tags`로 직접 클론한 뒤 등록·활성화합니다. 진행률이 모달에 표시되고, 실패하면 부분 클론 폴더를 정리합니다. Epic 저장소 클론에는 해당 계정의 GitHub 인증(Git Credential Manager 등)이 준비되어 있어야 합니다.
+- **직접 클론**: 같은 모달의 "새로 클론" 탭에서 **상위 디렉토리**(찾아보기 지원)와 **클론 폴더 이름**만 지정하면 서버가 `git clone --single-branch --no-tags`로 EpicGames/UnrealEngine의 `ue6-main` 브랜치를 직접 클론한 뒤 등록·활성화합니다. 진행률이 모달에 표시되고, 실패하면 부분 클론 폴더를 정리하며, 진행 중에는 **클론 취소**로 중단할 수 있습니다. 클론에는 아래 Git 인증이 필요합니다.
+- **Git 인증**: "Git 인증" 탭에서 GitHub·GitLab·Gitea 호스트별 사용자 이름+토큰을 저장합니다. 자격 증명은 서버 로컬 `AutomationMonitor/git-credentials` 파일(credential-store, git 제외)에 보관되며 서버의 모든 git 작업(클론·fetch·리베이스)이 이 저장소만 사용합니다 — 콘솔 없는 서버 환경에서 GCM 대화형 프롬프트가 멈추는 문제를 피하기 위한 설계입니다. 토큰 저장은 서버 PC의 로컬 화면에서만 가능합니다. GitHub는 터미널용 GCM 브라우저 로그인 창도 별도로 열 수 있습니다.
 - **리베이스 유지**: 직접 클론한 저장소는 빌드·배포·에이전트가 쉬는 동안 5분 간격으로 `origin/<브랜치>`를 fetch하고 로컬 브랜치를 그 위로 리베이스(`--rebase-merges`)합니다. 로컬 패치 커밋은 항상 최신 Epic 소스 위에 유지됩니다. tracked 변경이 있거나 미완료 Git 작업이 있으면 건너뛰고, 충돌 시에는 `rebase --abort`로 이전 상태를 보존한 뒤 모니터 로그에 남깁니다.
 - **전환**: 목록에서 다른 저장소를 선택하면 즉시 활성 저장소가 바뀝니다. 빌드가 실행 중일 때는 전환·삭제할 수 없습니다.
 - **저장 위치**: 등록된 저장소 목록·활성 선택은 `AutomationMonitor/repos.json`에 저장됩니다 (호스트별 경로라 git에 커밋되지 않음). 각 저장소의 빌드 설정·Run 옵션·배포 타깃·알림 임계값은 해당 저장소의 `LocalBuilds/AutomationMonitor/workspace.json`에 독립적으로 저장됩니다.
@@ -357,7 +358,11 @@ AutomationMonitor/
 | POST | `/api/deploy/auto` | 자동 배포 on/off (`{ enabled, targetId }`) |
 | GET | `/api/repos` | 등록된 저장소 목록·활성 선택 |
 | POST | `/api/repos` | 저장소 등록 (`{ name, path }`) |
-| POST | `/api/repos/clone` | UE 단일 브랜치 직접 클론·등록·활성화 (`{ path, url?, branch?, name? }`) |
+| POST | `/api/repos/clone` | UE 단일 브랜치 직접 클론·등록·활성화 (`{ path, name? }`) |
+| POST | `/api/repos/clone/cancel` | 진행 중인 클론 취소 |
+| GET | `/api/git-auth/status` | 호스트별 자격 증명 저장 여부 (`?host=`) |
+| POST | `/api/git-auth/store` | 호스트별 토큰 저장 (로컬 전용, `{ host, username, token }`) |
+| POST | `/api/git-auth/github` | GCM 브라우저 로그인 창 열기 (로컬 전용, 터미널용) |
 | DELETE | `/api/repos/:id` | 저장소 삭제 |
 | POST | `/api/repos/active` | 활성 저장소 전환 (`{ id }`) |
 

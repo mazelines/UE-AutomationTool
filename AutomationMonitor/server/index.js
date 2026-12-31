@@ -15,6 +15,7 @@ import { createDeployManager } from "./deploy.js";
 import { createWorkspace, DEFAULT_RUN_OPTIONS, DEFAULT_BUILD_CONFIG, DEFAULT_AI_PROVIDERS, DEFAULT_AI_CONFIG } from "./workspace.js";
 import { createRepoRegistry } from "./repos.js";
 import { createCloneManager } from "./repo-clone.js";
+import { createGitAuth } from "./git-auth.js";
 import { diagnoseRun } from "./ai/index.js";
 import { ensureDebuggingTools } from "./debugging-tools.js";
 import { ensureSevenZip } from "./seven-zip.js";
@@ -369,7 +370,10 @@ setInterval(refreshOutputSize, 30 * 60 * 1000);
 // regardless of whether the run came from the monitor or the scheduled task.
 setInterval(() => { if (piManager.isActive() || releaseNotesManager.isActive()) return; deployManager?.checkAutoDeploy().catch(() => {}); }, 60 * 1000);
 
+const gitAuth = createGitAuth({ credentialsFile: path.join(appRoot, "git-credentials") });
+
 const upstreamFetcher = createUpstreamFetcher({
+  gitHelperArgs: gitAuth.helperArgs,
   getContext: async () => {
     const root = repoRoot;
     const currentWorkspace = workspace;
@@ -389,6 +393,7 @@ const cloneManager = createCloneManager({
   appRoot,
   registry: repoRegistry,
   activateRepo,
+  gitHelperArgs: gitAuth.helperArgs,
   isBusy: async () => Boolean(activeRun || piManager.isActive() || releaseNotesManager.isActive() || deployManager?.getActive() || (await getTaskSummary()).state === "Running"),
   log: appendMonitorLog
 });
@@ -1001,6 +1006,20 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/repos/clone" && req.method === "POST") {
       if (activeRun) return sendJson(res, 200, { ok: false, error: "빌드 실행 중에는 클론을 시작할 수 없습니다." });
       return sendJson(res, 200, await cloneManager.startClone(await readBody(req)));
+    }
+    if (url.pathname === "/api/repos/clone/cancel" && req.method === "POST") {
+      return sendJson(res, 200, await cloneManager.cancelClone());
+    }
+    if (url.pathname === "/api/git-auth/status" && req.method === "GET") {
+      return sendJson(res, 200, await gitAuth.check(url.searchParams.get("host") || "github.com"));
+    }
+    if (url.pathname === "/api/git-auth/store" && req.method === "POST") {
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      return sendJson(res, 200, await gitAuth.store(await readBody(req)));
+    }
+    if (url.pathname === "/api/git-auth/github" && req.method === "POST") {
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: "Git 인증 관리는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      return sendJson(res, 200, gitAuth.openGitHubLogin());
     }
     const repoIdMatch = /^\/api\/repos\/([^/]+)$/.exec(url.pathname);
     if (repoIdMatch && req.method === "DELETE") {

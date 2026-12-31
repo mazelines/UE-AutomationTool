@@ -25,6 +25,7 @@ async function fixture(t, { cloneFails = false, busy = false, gitOverrides = {} 
     isBusy: async () => busy,
     log: async (message) => { logs.push(message); },
     intervalMs: 5 * 60 * 1000,
+    killTree: async () => {},
     spawnProcess(command, args) {
       calls.push({ command, args });
       const child = new EventEmitter();
@@ -124,6 +125,19 @@ test("failed clone removes the partial directory and records the error", async (
   assert.equal(fssync.existsSync(f.cloneTarget), false);
   assert.equal((await f.registry.load()).repos.length, 0);
   assert.equal(f.activated.length, 0);
+});
+
+test("cancel stops the clone, removes the partial directory and ignores the late close", async (t) => {
+  const f = await fixture(t);
+  assert.equal((await f.manager.startClone({ path: f.cloneTarget })).ok, true);
+  assert.equal((await f.manager.cancelClone()).ok, true);
+  assert.equal(f.manager.getActive(), null);
+  assert.match(f.manager.getLast().error, /취소/);
+  assert.equal(fssync.existsSync(f.cloneTarget), false);
+  assert.equal((await f.registry.load()).repos.length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(f.manager.getLast().error, "클론이 취소되었습니다.");
+  assert.equal((await f.manager.cancelClone()).ok, false);
 });
 
 test("sync rebases a clean clone onto the fetched remote branch", async (t) => {

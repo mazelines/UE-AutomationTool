@@ -42,7 +42,14 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
   const [browsing, setBrowsing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("register");
-  const [clonePath, setClonePath] = useState("");
+  const [cloneParent, setCloneParent] = useState("");
+  const [cloneDirName, setCloneDirName] = useState("ue6-main");
+  const [authProvider, setAuthProvider] = useState("github");
+  const [authHost, setAuthHost] = useState("");
+  const [authUser, setAuthUser] = useState("");
+  const [authToken, setAuthToken] = useState("");
+  const [authStatus, setAuthStatus] = useState(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const inputStyle = {
     border: "1px solid var(--border)", background: "var(--surface)",
     color: "var(--text)", borderRadius: 7, padding: "7px 9px", outline: "none"
@@ -59,13 +66,69 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
     }
   }
 
+  const clonePath = cloneParent.trim() && cloneDirName.trim()
+    ? `${cloneParent.trim().replace(/[\\/]+$/, "")}\\${cloneDirName.trim()}`
+    : "";
+
   async function submitClone() {
-    if (!clonePath.trim() || busy || cloneActive) return;
+    if (!clonePath || busy || cloneActive) return;
+    if (/[\\/:*?"<>|]/.test(cloneDirName.trim()) || cloneDirName.trim() === "." || cloneDirName.trim() === "..") return;
     setBusy(true);
     try {
       await onClone({ path: clonePath });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function cancelClone() {
+    setBusy(true);
+    try {
+      await api("/api/repos/clone/cancel", { method: "POST", body: "{}" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const authDefaultHost = authProvider === "github" ? "github.com" : authProvider === "gitlab" ? "gitlab.com" : "";
+  const authCheckHost = authProvider === "gitea" ? authHost : authDefaultHost;
+
+  async function refreshAuthStatus(host) {
+    const target = host ?? authCheckHost;
+    if (!target) { setAuthStatus(null); return; }
+    try {
+      setAuthStatus(await api(`/api/git-auth/status?host=${encodeURIComponent(target)}`));
+    } catch {
+      setAuthStatus({ ok: false });
+    }
+  }
+
+  useEffect(() => {
+    if (mode !== "auth") return;
+    refreshAuthStatus();
+    const timer = setInterval(() => refreshAuthStatus(), 10000);
+    return () => clearInterval(timer);
+  }, [mode, authProvider, authHost]);
+
+  async function openGitHubLogin() {
+    setAuthBusy(true);
+    try {
+      const result = await api("/api/git-auth/github", { method: "POST", body: "{}" });
+      if (result?.ok) setTimeout(() => refreshAuthStatus(), 5000);
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function storeCredential() {
+    const host = authProvider === "github" ? "github.com" : authHost;
+    if (!host.trim() || !authUser.trim() || !authToken || authBusy) return;
+    setAuthBusy(true);
+    try {
+      const result = await api("/api/git-auth/store", { method: "POST", body: JSON.stringify({ host, username: authUser, token: authToken }) });
+      if (result?.ok) { setAuthToken(""); await refreshAuthStatus(result.host); }
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -114,6 +177,11 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
               style={mode === "clone" ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }}
               onClick={() => setMode("clone")}
             >새로 클론</button>
+            <button
+              className="btn sm"
+              style={mode === "auth" ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }}
+              onClick={() => setMode("auth")}
+            >Git 인증</button>
           </div>
           {mode === "register" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -131,18 +199,28 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
               </div>
               <button className="btn accent sm" disabled={busy || !pathValue.trim()} onClick={submitAdd}>저장소 추가</button>
             </div>
-          ) : (
+          ) : mode === "clone" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>클론할 경로만 지정하면 됩니다. EpicGames/UnrealEngine의 ue6-main 단일 브랜치로 클론·등록·선택하며, 이후 빌드 사이에 항상 원격 브랜치 위로 리베이스가 유지됩니다.</div>
+              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>클론할 상위 디렉토리와 폴더 이름만 지정하면 됩니다. EpicGames/UnrealEngine의 ue6-main 단일 브랜치로 클론·등록·선택하며, 이후 빌드 사이에 항상 원격 브랜치 위로 리베이스가 유지됩니다.</div>
               <div style={{ display: "flex", gap: 8 }}>
                 <input
-                  placeholder="클론 경로 · F:\UnrealEngine\ue6-main"
-                  value={clonePath}
-                  onChange={(event) => setClonePath(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter") submitClone(); }}
+                  placeholder="상위 디렉토리 · 예: F:\UnrealEngine"
+                  value={cloneParent}
+                  onChange={(event) => setCloneParent(event.target.value)}
                   style={{ ...inputStyle, flex: 1, fontFamily: "var(--font-mono)" }}
                 />
                 <button className="btn sm" onClick={() => setBrowsing("clone")}>찾아보기</button>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ flex: "0 0 70px", fontSize: 11.5, color: "var(--text-dim)" }}>폴더 이름</div>
+                <input
+                  placeholder="ue6-main"
+                  value={cloneDirName}
+                  onChange={(event) => setCloneDirName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") submitClone(); }}
+                  style={{ ...inputStyle, flex: "0 0 180px", fontFamily: "var(--font-mono)" }}
+                />
+                {clonePath && <div className="cell-mono" style={{ fontSize: 11, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>→ {clonePath}</div>}
               </div>
               {cloneActive && (
                 <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
@@ -152,16 +230,49 @@ function RepoModal({ repos, activeId, isRunning, clone, onClose, onActivate, onA
               {!cloneActive && clone?.last && !clone.last.ok && (
                 <div role="alert" style={{ fontSize: 11.5, color: "var(--danger)" }}>클론 실패: {clone.last.error}</div>
               )}
-              <button className="btn accent sm" disabled={busy || isRunning || Boolean(cloneActive) || !clonePath.trim()} onClick={submitClone}>{cloneActive ? "클론 진행 중…" : "클론 시작"}</button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn accent sm" style={{ flex: 1 }} disabled={busy || isRunning || Boolean(cloneActive) || !clonePath} onClick={submitClone}>{cloneActive ? "클론 진행 중…" : "클론 시작"}</button>
+                {cloneActive && <button className="btn sm" disabled={busy} onClick={cancelClone}>클론 취소</button>}
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", gap: 6 }}>
+                {[["github", "GitHub"], ["gitlab", "GitLab"], ["gitea", "Gitea"]].map(([id, label]) => (
+                  <button key={id} className="btn sm" style={authProvider === id ? { background: "var(--accent)", color: "#fff", flex: 1 } : { flex: 1 }} onClick={() => { setAuthProvider(id); setAuthStatus(null); }}>{label}</button>
+                ))}
+              </div>
+              {authProvider === "github" && (
+                <div style={{ fontSize: 11, color: "var(--text-mute)" }}>서버 클론에는 아래 토큰 저장이 필요합니다. 터미널에서 직접 git을 쓸 때는 GCM 브라우저 로그인도 사용할 수 있습니다.</div>
+              )}
+              <div style={{ fontSize: 11, color: "var(--text-mute)" }}>호스트별 자격 증명을 서버 로컬 credential-store 파일에 보관합니다. 토큰은 서버 PC의 로컬 화면에서만 저장할 수 있습니다.</div>
+              <input
+                placeholder={authProvider === "gitlab" ? "gitlab.com 또는 self-hosted 주소" : authProvider === "gitea" ? "gitea.example.com" : "github.com"}
+                value={authProvider === "github" ? "github.com" : authHost}
+                disabled={authProvider === "github"}
+                onChange={(event) => setAuthHost(event.target.value)}
+                style={{ ...inputStyle, fontFamily: "var(--font-mono)", fontSize: 12 }}
+              />
+              <div style={{ display: "flex", gap: 8 }}>
+                <input placeholder="사용자 이름" value={authUser} onChange={(event) => setAuthUser(event.target.value)} style={{ ...inputStyle, flex: 1 }} />
+                <input placeholder="토큰 / 비밀번호" type="password" value={authToken} onChange={(event) => setAuthToken(event.target.value)} style={{ ...inputStyle, flex: 1 }} />
+              </div>
+              <button className="btn accent sm" disabled={authBusy || (authProvider !== "github" && !authHost.trim()) || !authUser.trim() || !authToken} onClick={storeCredential}>자격 증명 저장</button>
+              {authProvider === "github" && (
+                <button className="btn sm" disabled={authBusy} onClick={openGitHubLogin}>GCM 브라우저 로그인 창 열기 (터미널용)</button>
+              )}
+              <div style={{ fontSize: 11.5, color: authStatus?.ok ? "var(--success, #4caf50)" : "var(--text-mute)" }}>
+                {authStatus == null ? "인증 상태 확인 중…" : authStatus.ok ? `인증됨 · ${authStatus.host}` : `인증 안 됨 · ${authCheckHost || "호스트 미지정"}`}
+              </div>
             </div>
           )}
         </div>
       </div>
       {browsing && (
         <DirPicker
-          initial={browsing === "clone" ? clonePath : pathValue}
+          initial={browsing === "clone" ? cloneParent : pathValue}
           onClose={() => setBrowsing(null)}
-          onPick={(picked) => { if (browsing === "clone") setClonePath(picked); else setPathValue(picked); setBrowsing(null); }}
+          onPick={(picked) => { if (browsing === "clone") setCloneParent(picked); else setPathValue(picked); setBrowsing(null); }}
         />
       )}
     </div>
