@@ -1,4 +1,5 @@
 import { openQwen } from "./ai/qwen-terminal.js";
+import { analyzeCommit, branchHistory } from "./branch-history.js";
 import http from "node:http";
 import { createPiManager } from "./ai/pi.js";
 import { mergeProviderConfig } from "./ai/config.js";
@@ -59,6 +60,7 @@ let activeRun = null;
 let lastStopRequestAt = null;
 // Cache for the latest pipeline status so AI auto-diagnosis can react to failures.
 let lastPipelineStatus = { pipeline: null, runs: [] };
+let analyzingCommit = false;
 
 const piManager = createPiManager({
   getContext: async (logName) => {
@@ -771,7 +773,7 @@ async function getStatus() {
   } catch {}
   return {
     ai: { ...sanitizeAiConfig(ai), inProgress: [...autoDiagnoseInProgress] },
-    restartBusy: upstreamFetcher.isActive() || releaseNotesManager.isActive() || piManager.isActive(),
+    restartBusy: analyzingCommit || upstreamFetcher.isActive() || releaseNotesManager.isActive() || piManager.isActive(),
     alerts,
     runOptions,
     repos: await repoRegistry.load(),
@@ -982,6 +984,16 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/pi" && req.method === "GET") return sendJson(res, 200, piManager.getState());
       if (req.method === "POST") {
         if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { ok: false, error: "JSON 요청이 필요합니다." });
+        if (url.pathname === "/api/pi/commit-analysis") {
+          const { hash, root } = await readBody(req);
+          if (!repoRoot || root !== repoRoot) return sendJson(res, 409, { error: "저장소가 변경되었습니다." });
+          if (analyzingCommit) return sendJson(res, 409, { error: "이미 커밋을 분석하고 있습니다." });
+          analyzingCommit = true;
+          try {
+            const config = await getAiConfig();
+            return sendJson(res, 200, await analyzeCommit(root, hash, config.providers.codex.cliPath));
+          } finally { analyzingCommit = false; }
+        }
         if (url.pathname === "/api/pi/qwen") {
           if (!repoRoot) return sendJson(res, 400, { error: "저장소를 선택하세요." });
           const { logName } = await readBody(req);
@@ -1005,6 +1017,10 @@ const server = http.createServer(async (req, res) => {
     )) return sendJson(res, 200, { ok: false, error: "릴리스노트 생성이 끝난 후 다시 시도하세요." });
     if (url.pathname === "/api/status" && req.method === "GET") return sendJson(res, 200, await getStatus());
     if (url.pathname === "/api/branches" && req.method === "GET") return sendJson(res, 200, await getBranches());
+    if (url.pathname === "/api/branch-history" && req.method === "GET") {
+      if (!repoRoot) return sendJson(res, 409, { error: "저장소를 선택하세요." });
+      return sendJson(res, 200, await branchHistory(repoRoot));
+    }
     if (url.pathname === "/api/upstream/register" && req.method === "POST") return sendJson(res, 200, await registerUpstream(await readBody(req)));
     if (url.pathname === "/api/run-now" && req.method === "POST") return sendJson(res, 200, await startRun(await readBody(req)));
     if (url.pathname === "/api/register-task" && req.method === "POST") return sendJson(res, 200, await registerTask(await readBody(req)));

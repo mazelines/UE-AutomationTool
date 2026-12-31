@@ -6,6 +6,7 @@ import {
   IconRepoTree, IconBranch, IconSun, IconMoon
 } from "./icons.jsx";
 import OverviewView from "./views/Overview.jsx";
+import BranchHistory from "./views/BranchHistory.jsx";
 import RunPipelineView from "./views/RunPipeline.jsx";
 import DeployView from "./views/Deploy.jsx";
 import LogsView from "./views/Logs.jsx";
@@ -27,6 +28,7 @@ const defaultOptions = {
 
 const NAV = [
   { id: "overview", label: "Overview", Icon: IconOverview },
+  { id: "history", label: "Branch History", Icon: IconBranch },
   { id: "pipeline", label: "Run & Pipeline", Icon: IconPipeline },
   { id: "deploy", label: "Deploy", Icon: IconDeploy },
   { id: "logs", label: "Logs", Icon: IconLogs },
@@ -604,6 +606,7 @@ export default function App() {
           ) : (
             <>
               {view === "overview" && <OverviewView {...shared} />}
+              {view === "history" && <BranchHistory key={status?.repoRoot} status={status} />}
               {view === "pipeline" && <RunPipelineView {...shared} />}
               {view === "deploy" && <DeployView {...shared} />}
               {view === "logs" && <LogsView {...shared} />}

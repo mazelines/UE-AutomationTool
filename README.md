@@ -65,6 +65,7 @@ Unreal Engine 소스 저장소의 **nightly upstream sync**와 **installed-engin
 | Run & Pipeline | Run 옵션, 설치 빌드 설정 편집, 즉시 실행 |
 | Deploy | installed-engine 아티팩트 목록, SMB·Google Drive 클라우드 배포, 자동 배포, 릴리스 노트, 배포 이력 |
 | Logs | 빌드·모니터 로그 tail, 필터, 다운로드 |
+| Branch History | 현재 로컬 브랜치의 최근 커밋 최대 100개를 검색합니다. 서버 PC에서 체크박스와 **선택 커밋 분석** 버튼 또는 행 우클릭 → **분석**으로 GPT-6.3-Astra를 실행합니다. |
 | AI Diagnostics | 파이프라인 실패 AI 진단 (Codex CLI·Qwen Code), 자동/수동 실행, 진행 상태·결과, Pi Codex 대화·도구 실행 결과 |
 | Alerts | 인시던트 피드, 알림 채널 설정, 트리거 규칙 |
 
@@ -350,6 +351,8 @@ Qwen Code와 Codex 로그인은 각 CLI에서 관리합니다.
 | GET/POST | `/api/ai/config` | AI 프로바이더·자동 진단 설정 (조회 시 API 키는 `[REDACTED]` 마스킹) |
 | GET | `/api/pi` | Pi 대화·도구 결과·진행 상태 (서버 PC의 로컬 요청만 허용) |
 | POST | `/api/pi/qwen` | 로컬 대화형 Qwen Code 창 열기 (`{ logName? }`) |
+| GET | `/api/branch-history` | 현재 브랜치 최근 100개 커밋 |
+| POST | `/api/pi/commit-analysis` | 로컬 전용. 커밋별로 메시지와 변경 통계·diff 앞 32,000자를 Codex CLI로 분석합니다. 병합은 첫 부모 기준이며 결과는 화면에만 유지됩니다. |
 | POST | `/api/pi/message` | Codex에 요청 (`{ message, logName?, allowChanges? }`) |
 | POST | `/api/pi/stop` | Pi 실행 중지 |
 | POST | `/api/pi/reset` | 새 대화 |
