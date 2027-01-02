@@ -1,5 +1,7 @@
 # AutomationMonitor
 
+**[Google Drive 자동 배포와 Gmail 완료 알림 설정 가이드](docs/GoogleDrive-Deployment.md)** · Google Cloud 프로젝트, OAuth 인증, rclone 연결, 첫 배포 및 오류 해결
+
 ### 누락된 릴리스노트 생성
 
 Deploy의 CURRENT 아티팩트에 릴리스노트가 없으면 **릴리스노트 생성** 버튼이 표시됩니다.
@@ -104,6 +106,8 @@ Clean/NoClean 실행, 출력 경로, upstream/deps/project files/DDC 등 sync �
 ## Google Drive 배포 및 릴리스 노트
 
 ### 클라우드 업로드 설정 (rclone)
+
+처음 설정하거나 서버를 옮겼다면 [단계별 배포 가이드](docs/GoogleDrive-Deployment.md)를 먼저 확인하세요. 자동 배포를 켜면 다음 성공 빌드부터 적용됩니다. 기존 빌드는 수동으로 배포하세요.
 
 Google Drive 데스크톱 앱의 동기화 폴더를 거치지 않고, rclone이 구글 드라이브 클라우드에 직접 업로드합니다. 업로드가 완료되면 로컬 임시 압축 파일은 삭제됩니다.
 
