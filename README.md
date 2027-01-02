@@ -108,9 +108,15 @@ Clean/NoClean 실행, 출력 경로, upstream/deps/project files/DDC 등 sync �
 Google Drive 데스크톱 앱의 동기화 폴더를 거치지 않고, rclone이 구글 드라이브 클라우드에 직접 업로드합니다. 업로드가 완료되면 로컬 임시 압축 파일은 삭제됩니다.
 
 1. rclone은 서버 시작·배포 시 설치 경로를 확인하고 없으면 winget(`Rclone.Rclone`)으로 자동 설치합니다. 수동 설치는 `winget install --id Rclone.Rclone --exact`.
-2. 모니터 서버를 실행하는 Windows 계정에서 터미널로 `rclone config`를 실행해 원격을 만듭니다: 이름 **`gdrive`**, 타입 **`drive`(Google Drive)**, client_id/secret은 비워 두고, 브라우저에서 업로드에 사용할 구글 계정으로 로그인합니다. 로그인 정보(토큰)는 rclone 설정 파일이 관리하며 이 저장소에 복사하지 않습니다.
+2. 전용 OAuth 클라이언트를 쓰려면 [Google Cloud Console](https://console.cloud.google.com/apis/library/drive.googleapis.com)에서 해당 프로젝트를 선택하고 **Google Drive API → 사용 설정**을 누릅니다. 모니터 서버를 실행하는 Windows 계정에서 `rclone config`로 **`gdrive`** 원격을 만들고 **`drive`** 유형, 데스크톱 OAuth 클라이언트 ID와 보안 비밀번호를 지정한 뒤 브라우저에서 로그인합니다. 인증 정보는 저장소에 복사하지 않습니다.
 3. **Deploy → Distribution Targets → Google Drive → 경로 지정**에서 업로드할 드라이브 폴더의 **링크**(`https://drive.google.com/drive/folders/…`)를 붙여넣습니다. 폴더 ID나 로컬 경로는 지원하지 않습니다.
 4. 자동 배포 타깃을 **Google Drive**로 선택하고 **빌드 성공 시 자동 배포**를 켭니다. 압축 형식은 `7z` 또는 `zip`을 선택할 수 있습니다.
+
+### Google Drive 배포 완료 메일
+
+Mazeline Drive Deploy 프로젝트에서 [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)도 활성화합니다. 서버 계정으로 AutomationMonitor 폴더에서 `node server/setup-gmail.js "다운로드한 데스크톱 OAuth JSON 경로"`를 실행하고 발송 권한을 승인합니다. 발신자는 Gmail 인증 계정이며 갱신 토큰은 Windows DPAPI로 보호합니다. 테스트 상태의 OAuth 앱은 토큰이 만료되면 같은 절차로 재인증합니다.
+
+서버 PC의 **Deploy → Distribution Targets → Google Drive 배포 완료 메일**에서 저장소별 수신 주소를 저장합니다. 빈 주소를 저장하면 중지합니다. 자동·수동 업로드 성공 후 빌드 번호, 파일명, 완료 시각을 발송합니다. 메일 실패는 배포 결과에 영향을 주지 않습니다.
 
 자동 배포는 1분 간격으로 확인하며, 켠 시점에 이미 존재하는 빌드는 다시 배포하지 않습니다. 기존 빌드는 Deploy 버튼으로 수동 배포할 수 있습니다. Google Drive 타깃은 해당 빌드의 릴리스 노트가 생성되어 있어야 배포할 수 있습니다.
 

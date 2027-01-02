@@ -23,7 +23,7 @@ function parseSummary(text) {
 }
 
 export function createDeployManager({ repoRoot, monitorLogRoot, store, getTargets, getAutoDeploy, getFormat, getInstallConfig, appendMonitorLog, machineUser, getOutputBytes, spawnProcess = spawn, ensureCompressor = ensureSevenZip, ensureUploader = ensureRclone,
-  runTool = (command, args) => execute(command, args, { windowsHide: true, timeout: 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
+  notify, runTool = (command, args) => execute(command, args, { windowsHide: true, timeout: 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
 }) {
   let activeDeploy = null;
 
@@ -117,7 +117,7 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
         return { ok: false, error: `rclone 실행 실패: ${error.message}` };
       }
       if (!remotes.split(/\r?\n/).some((line) => line.trim() === "gdrive:")) {
-        return { ok: false, error: "rclone에 gdrive 원격이 없습니다. 터미널에서 `rclone config`를 실행해 이름 gdrive · 타입 drive(Google Drive)로 만들고 브라우저에서 구글 계정에 로그인한 뒤 다시 배포하세요." };
+        return { ok: false, error: "rclone에 gdrive 원격이 없습니다. 전용 OAuth 프로젝트의 Google Cloud Console에서 Google Drive API를 사용 설정한 후 rclone config로 이름 gdrive · 타입 drive 원격을 만들고 로그인하세요." };
       }
     }
 
@@ -154,10 +154,7 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
     const finalize = async ({ ok, failure, code }) => {
       const finished = new Date().toISOString();
       await appendMonitorLog(`Deploy finished: ${destination} (${ok ? "ok" : `FAILED: ${failure || `code ${code}`}`})`);
-      try {
-        const current2 = await store.load();
-        current2.deployHistory = [
-          {
+      const entry = {
             action: `${auto ? "Auto-deployed" : "Deployed"} ${activeDeploy?.artifactId || ""}`,
             target: activeDeploy?.targetName || target.name || target.path,
             targetId,
@@ -168,11 +165,22 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
             error: failure,
             destination,
             delivery: isDrive ? "cloud-upload" : "filesystem"
-          },
-          ...(current2.deployHistory || [])
-        ].slice(0, 40);
+      };
+      try {
+        const current2 = await store.load();
+        current2.deployHistory = [entry, ...(current2.deployHistory || [])].slice(0, 40);
         await store.save();
       } catch {}
+      if (ok && isDrive && notify) {
+        activeDeploy.phase = "notifying";
+        try {
+          entry.mail = await notify(repoRoot, entry);
+        } catch {
+          entry.mail = "failed";
+          await appendMonitorLog("Deploy email failed. Check Gmail authorization and recipient.").catch(() => {});
+        }
+        await store.save().catch(() => {});
+      }
       activeDeploy = null;
     };
 
@@ -209,8 +217,12 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
       const upload = spawnProcess(uploader, uploadArgs, { windowsHide: true });
       activeDeploy.pid = upload.pid;
       activeDeploy.progress = null;
+      let driveError = "";
       const appendUploadLog = (data) => {
         const text = data.toString();
+        if (/accessNotConfigured|SERVICE_DISABLED|Google Drive API has not been used|drive\.googleapis\.com.*disabled/i.test(text)) {
+          driveError = "Google Cloud Console에서 rclone OAuth 프로젝트의 Google Drive API를 사용 설정하고 다시 배포하세요.";
+        }
         const percent = /(\d+)%/.exec(text);
         if (percent && activeDeploy) activeDeploy.progress = Number(percent[1]);
         fs.appendFile(logPath, text, "utf8").catch(() => {});
@@ -227,7 +239,7 @@ export function createDeployManager({ repoRoot, monitorLogRoot, store, getTarget
         const uploadOk = uploadCode === 0 && !uploadError;
         // The local archive must not linger after upload; a retry recompresses from the build output.
         await cleanupStaging();
-        await finalize({ ok: uploadOk, failure: uploadError?.message || (uploadOk ? null : `rclone code ${uploadCode}`), code: uploadCode });
+        await finalize({ ok: uploadOk, failure: uploadError?.message || (uploadOk ? null : driveError || `rclone code ${uploadCode}`), code: uploadCode });
       });
     });
 

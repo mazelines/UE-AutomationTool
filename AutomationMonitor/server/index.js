@@ -1,3 +1,4 @@
+import { getRecipient, setRecipient, notifyDrive } from "./deploy-mail.js";
 import { openQwen } from "./ai/qwen-terminal.js";
 import { analyzeCommit, branchHistory } from "./branch-history.js";
 import http from "node:http";
@@ -427,6 +428,7 @@ async function activateRepo(targetPath) {
     hostname: machineInfo.host
   });
   deployManager = createDeployManager({
+    notify: notifyDrive,
     repoRoot,
     monitorLogRoot,
     store: stateStore,
@@ -976,11 +978,21 @@ async function serveStatic(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
-    if (url.pathname.startsWith("/api/pi")) {
+    if (url.pathname === "/api/deploy/email" || url.pathname.startsWith("/api/pi")) {
       const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
       const localHost = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
       const sameOrigin = !req.headers.origin || req.headers.origin === `http://${req.headers.host}` || (isDev && ["http://127.0.0.1:5173", "http://localhost:5173"].includes(req.headers.origin));
       if (!local || !localHost || !sameOrigin) return sendJson(res, 403, { ok: false, error: "Pi는 서버 PC의 로컬 화면에서만 사용할 수 있습니다." });
+      if (url.pathname === "/api/deploy/email") {
+        const root = repoRoot;
+        if (!root) return sendJson(res, 409, { error: "저장소를 선택하세요." });
+        if (req.method === "POST" && req.headers["content-type"]?.startsWith("application/json")) {
+          const body = await readBody(req);
+          if (body.root !== root) return sendJson(res, 409, { error: "저장소가 변경됐습니다." });
+          await setRecipient(root, body.email);
+        } else if (req.method !== "GET") return sendJson(res, 400, { error: "Invalid request" });
+        return sendJson(res, 200, { root, email: await getRecipient(root) });
+      }
       if (url.pathname === "/api/pi" && req.method === "GET") return sendJson(res, 200, piManager.getState());
       if (req.method === "POST") {
         if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { ok: false, error: "JSON 요청이 필요합니다." });

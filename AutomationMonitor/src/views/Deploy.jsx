@@ -2,7 +2,52 @@ import React, { useEffect, useState } from "react";
 import { api, formatDate, formatSize, timeAgo } from "../api.js";
 import { Card, EmptyState, DirPicker } from "../components.jsx";
 
-export default function DeployView({ flash }) {
+function DriveSetup() {
+  return <div style={{fontSize:12, lineHeight:1.6, color:"var(--text-dim)", marginTop:8}}>
+    전용 OAuth 클라이언트로 rclone을 사용하려면{" "}
+    <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer" style={{color:"var(--accent)"}}>Google Cloud Console</a>
+    에서 해당 프로젝트를 선택하고 <strong>Google Drive API → 사용 설정</strong>을 누르세요.
+    서버 계정에서 <code>rclone config</code>로 이름 <code>gdrive</code>, 유형 <code>drive</code>인 원격을 만들고 로그인하세요.
+  </div>;
+}
+
+function DeployEmail({ flash }) {
+  const [config, setConfig] = useState(null);
+  const [address, setAddress] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    api("/api/deploy/email").then(data => {
+      if (typeof data.email !== "string") throw new Error();
+      setConfig(data);
+      setAddress(data.email);
+    }).catch(() => setConfig(false));
+  }, []);
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const saved = await api("/api/deploy/email", { method:"POST", body:JSON.stringify({root:config.root, email:address.trim()}) });
+      if (saved.email !== address.trim()) throw new Error("수신 주소를 저장하지 못했습니다.");
+      setConfig(saved);
+      setAddress(saved.email);
+      flash("success", saved.email ? "수신 주소를 저장했습니다." : "배포 완료 메일을 껐습니다.");
+    } catch (error) { flash("error", error.message); }
+    finally { setSaving(false); }
+  }
+  return <form onSubmit={save} style={{padding:"12px 16px",borderBottom:"1px solid var(--border)"}}>
+    <label htmlFor="drive-email">Google Drive 배포 완료 메일</label>
+    <div style={{display:"flex",gap:8,margin:"8px 0"}}>
+      <input id="drive-email" type="email" placeholder="수신 이메일 주소" value={address} disabled={!config || saving}
+        style={{flex:1,minWidth:0,padding:8,borderRadius:7,border:"1px solid var(--border)",background:"var(--surface-2)",color:"var(--text)"}}
+        onChange={event => setAddress(event.target.value)} />
+      <button className="btn sm" disabled={!config || saving || address === config.email}>저장</button>
+    </div>
+    <small style={{color:"var(--text-dim)"}}>{config === false ? "서버 PC에서 최신 모니터를 실행하고 다시 열어주세요." :
+      "수동·자동 업로드 성공 시 인증한 Gmail 계정으로 발송합니다. 주소를 비워 저장하면 꺼집니다."}</small>
+  </form>;
+}
+
+export default function DeployView({ flash, status }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -203,6 +248,7 @@ export default function DeployView({ flash }) {
                 </select>
               </div>
             </div>
+            <DeployEmail key={status?.repoRoot} flash={flash} />
             {targets.map((target) => {
               const last = lastDeployFor(target.id);
               const editing = editingId === target.id;
@@ -227,7 +273,7 @@ export default function DeployView({ flash }) {
                       {target.id !== "gdrive" && <button className="btn sm" onClick={() => setBrowsing(true)}>찾아보기</button>}
                       <button className="btn accent sm" onClick={() => commitEdit(target)}>저장</button>
                     </div>
-                    {target.id === "gdrive" && <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 10 }}>업로드할 구글 드라이브 폴더의 링크를 붙여넣으세요. rclone이 클라우드에 직접 업로드하고 완료 후 로컬 압축 파일을 삭제합니다. 최초 1회 터미널에서 `rclone config`로 이름 gdrive · 타입 drive 원격을 만들고 브라우저에서 구글 계정에 로그인해야 합니다.</div>}
+                    {target.id === "gdrive" && <><p>업로드할 Google Drive 폴더 링크를 붙여넣으세요.</p><DriveSetup /></>}
                   </div>
                 );
               }
@@ -244,6 +290,7 @@ export default function DeployView({ flash }) {
                         <div className="cell-mono" style={{ fontSize: 12.5 }}>{target.name}</div>
                       )}
                       <div style={{ fontSize: 11, color: "var(--text-mute)" }}>{target.kind}</div>
+                      {target.id === "gdrive" && <DriveSetup />}
                     </div>
                     {last ? (
                       <span className={`tag-pill ${last.ok ? "success" : "warn"}`}>{last.ok ? target.id === "gdrive" ? "Uploaded" : "Synced" : "Failed"}</span>
@@ -280,6 +327,8 @@ export default function DeployView({ flash }) {
                   <div style={{ fontSize: 13 }}>
                     <span style={{ fontWeight: 600 }}>{entry.action}</span>{" → "}
                     <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-dim)" }}>{entry.target}</span>
+                    {entry.mail === "sent" && " · 메일 발송 완료"}
+                    {entry.mail === "failed" && " · 메일 발송 실패"}
                   </div>
                   <div style={{ fontSize: 11.5, color: "var(--text-mute)", marginTop: 3, fontFamily: "var(--font-mono)" }}>
                     {formatDate(entry.at)} · by {entry.by}{entry.ok ? "" : entry.error ? ` · ${entry.error}` : entry.code != null ? ` · 7z ${entry.code}` : ` · robocopy ${entry.robocopyCode}`}

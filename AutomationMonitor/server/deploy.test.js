@@ -26,7 +26,7 @@ test("accepts Drive folder links only, not raw IDs or local paths", () => {
 const FOLDER_LINK = "https://drive.google.com/drive/folders/1TestFolderAbCdEf";
 const FOLDER_ID = "1TestFolderAbCdEf";
 
-async function fixture(t, { notes = true, compressionFails = false, uploadFails = false, legacyPath = false, missingRemote = false, installFails = false, uploaderInstallFails = false } = {}) {
+async function fixture(t, { notify, notes = true, compressionFails = false, uploadFails = false, legacyPath = false, missingRemote = false, installFails = false, uploaderInstallFails = false } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ue-deploy-test-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const logs = path.join(root, "logs");
@@ -43,6 +43,7 @@ async function fixture(t, { notes = true, compressionFails = false, uploadFails 
   const state = { deployHistory: [] };
   const calls = [];
   const manager = createDeployManager({
+    notify,
     repoRoot: root, monitorLogRoot: logs,
     store: { load: async () => state, save: async () => {} },
     getTargets: async () => [{ id: "gdrive", real: true, path: legacyPath ? "G:\\내 드라이브\\PublicShare\\UnrealEngine6" : FOLDER_LINK }],
@@ -61,6 +62,7 @@ async function fixture(t, { notes = true, compressionFails = false, uploadFails 
       child.stderr = new EventEmitter();
       setTimeout(async () => {
         if (command === "rclone") {
+          if (uploadFails === "disabled") child.stderr.emit("data", Buffer.from("403 SERVICE_DISABLED"));
           if (!uploadFails) {
             for (const name of await fs.readdir(args[1])) await fs.copyFile(path.join(args[1], name), path.join(cloud, name));
           }
@@ -123,6 +125,33 @@ test("uploads archive and UTF-8 notes to the cloud folder, deletes local staging
   assert.equal((await fs.readdir(f.logs)).some((name) => name.startsWith("gdrive-")), false);
   await f.manager.checkAutoDeploy();
   assert.equal(f.calls.length, 2);
+});
+
+test("Drive API guidance on disabled service and no email on failure", async t => {
+  let calls = 0;
+  const f = await fixture(t, { uploadFails: "disabled", notify: async () => calls++ });
+  await f.manager.startDeploy({targetId:"gdrive"});
+  await f.wait();
+  assert.match(f.state.deployHistory[0].error, /Google Drive API/);
+  assert.equal(calls, 0);
+});
+
+test("manual and automatic upload notify after success; mail failure preserves deployment", async t => {
+  for (const auto of [false, true]) {
+    let calls = 0;
+    const f = await fixture(t, { notify: async (root, entry) => {
+      calls++;
+      assert.equal(entry.ok, true);
+      if (auto) throw new Error("mail unavailable");
+      return "sent";
+    } });
+    if (auto) await f.manager.checkAutoDeploy();
+    else await f.manager.startDeploy({targetId:"gdrive"});
+    await f.wait();
+    assert.equal(calls, 1);
+    assert.equal(f.state.deployHistory[0].ok, true);
+    assert.equal(f.state.deployHistory[0].mail, auto ? "failed" : "sent");
+  }
 });
 
 test("compression failure is recorded and uploads nothing", async (t) => {
